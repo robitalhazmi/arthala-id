@@ -1,0 +1,206 @@
+"""Offline unit & integration tests for ``pipelines/dbt`` Silver & Gold models (Task 1.3)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import duckdb
+import pandas as pd
+import pytest
+from dbt.cli.main import dbtRunner
+
+from pipelines.ingestion.contracts import (
+    CorporateActionSchema,
+    DisclosureSchema,
+    FinancialReportSchema,
+    PriceSchema,
+    SpecialMonitoringSchema,
+    validate_and_quarantine,
+)
+from pipelines.ingestion.fixtures import export_dbt_seed_fixtures
+
+
+def _prepare_local_lakehouse_dirs(root: Path) -> None:
+    """Pre-create local Hive partition directories for DuckDB COPY Parquet export."""
+    (root / "silver" / "dim_tickers").mkdir(parents=True, exist_ok=True)
+    for yr in (2023, 2024, 2025, 2026):
+        (root / "silver" / "fct_quarterly_financials" / f"fiscal_year={yr}").mkdir(
+            parents=True, exist_ok=True
+        )
+        (root / "silver" / "fct_corporate_actions" / f"year={yr}").mkdir(
+            parents=True, exist_ok=True
+        )
+        (root / "gold" / "feat_distress_anomaly" / f"fiscal_year={yr}").mkdir(
+            parents=True, exist_ok=True
+        )
+        for mo in ("03", "04", "07", "10", "11"):
+            (root / "silver" / "fct_daily_prices" / f"year={yr}" / f"month={mo}").mkdir(
+                parents=True, exist_ok=True
+            )
+    (root / "gold" / "mart_screener_snapshot" / "dt=2026-11-28").mkdir(parents=True, exist_ok=True)
+
+
+def test_dbt_seed_fixtures_pass_all_pandera_contracts(tmp_path: Path) -> None:
+    """All multi-period dbt seed CSVs must pass Pandera contracts with zero quarantined rows."""
+    written = export_dbt_seed_fixtures(tmp_path / "seeds")
+    assert set(written) == {
+        "bronze_idx_ohlcv",
+        "bronze_idx_financials_raw",
+        "bronze_idx_dividends_raw",
+        "bronze_idx_disclosures_raw",
+        "bronze_idx_special_monitoring",
+    }
+
+    checks = (
+        ("bronze_idx_ohlcv", PriceSchema, 120),
+        ("bronze_idx_financials_raw", FinancialReportSchema, 88),
+        ("bronze_idx_dividends_raw", CorporateActionSchema, 21),
+        ("bronze_idx_disclosures_raw", DisclosureSchema, 8),
+        ("bronze_idx_special_monitoring", SpecialMonitoringSchema, 8),
+    )
+    for key, schema, min_rows in checks:
+        df = pd.read_csv(written[key])
+        res = validate_and_quarantine(
+            df,
+            schema,
+            source_name=key,
+            auto_write_quarantine=False,
+        )
+        assert res.rows_quarantined == 0, f"{key} had quarantined rows: {res.quarantine_df}"
+        assert res.rows_valid >= min_rows
+
+
+def test_dbt_silver_and_gold_pipeline_and_forensic_formulas(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify dbt parse/run/test, forensic formulas, banking awareness, and Parquet exports."""
+    duckdb_path = tmp_path / "arthala_test.duckdb"
+    lakehouse_root = tmp_path / "lakehouse"
+    _prepare_local_lakehouse_dirs(lakehouse_root)
+
+    monkeypatch.setenv("DBT_DUCKDB_PATH", str(duckdb_path))
+    monkeypatch.setenv("DBT_SOURCE_MODE", "seeds")
+
+    project_dir = str(Path("pipelines/dbt").resolve())
+    runner = dbtRunner()
+
+    parse_res = runner.invoke(
+        [
+            "parse",
+            "--project-dir",
+            project_dir,
+            "--profiles-dir",
+            project_dir,
+            "--target",
+            "ci",
+        ]
+    )
+    assert parse_res.success, f"dbt parse failed: {parse_res.exception}"
+
+    vars_json = json.dumps({"local_export_root": str(lakehouse_root)})
+    run_res = runner.invoke(
+        [
+            "run",
+            "--project-dir",
+            project_dir,
+            "--profiles-dir",
+            project_dir,
+            "--target",
+            "ci",
+            "--vars",
+            vars_json,
+        ]
+    )
+    assert run_res.success, f"dbt run failed: {run_res.exception}"
+
+    test_res = runner.invoke(
+        [
+            "test",
+            "--project-dir",
+            project_dir,
+            "--profiles-dir",
+            project_dir,
+            "--target",
+            "ci",
+        ]
+    )
+    assert test_res.success, f"dbt test failed: {test_res.exception}"
+
+    with duckdb.connect(str(duckdb_path), read_only=False) as con:
+        tickers_df = con.execute(
+            "SELECT ticker, listing_board, special_notations, is_fca_monitoring, is_banking_sector "
+            "FROM dim_tickers ORDER BY ticker"
+        ).df()
+        assert len(tickers_df) == 8
+
+        by_ticker = {str(r["ticker"]): r for r in tickers_df.to_dict(orient="records")}
+        for bank in ("BBCA", "BBRI", "BMRI", "BBNI"):
+            assert bool(by_ticker[bank]["is_banking_sector"]) is True
+            assert bool(by_ticker[bank]["is_fca_monitoring"]) is False
+
+        assert by_ticker["WSKT"]["listing_board"] == "Watchlist"
+        assert bool(by_ticker["WSKT"]["is_fca_monitoring"]) is True
+        assert list(by_ticker["WSKT"]["special_notations"]) == ["E", "L", "X"]
+
+        feat_df = con.execute(
+            "SELECT * FROM feat_distress_anomaly WHERE fiscal_year = 2026 AND fiscal_quarter = 3"
+        ).df()
+        assert len(feat_df) == 8
+        feat_by_tkr = {str(r["ticker"]): r for r in feat_df.to_dict(orient="records")}
+
+        # Indonesian banking issuer: healthy Altman Z'' despite structural deposit leverage
+        assert float(feat_by_tkr["BBCA"]["altman_z_score"]) > 2.60
+        assert float(feat_by_tkr["BBCA"]["roe_pct"]) > 15.0
+        assert int(feat_by_tkr["BBCA"]["dividend_streak_3y"]) == 3
+        assert float(feat_by_tkr["BBCA"]["rev_growth_yoy_pct"]) > 0.0
+
+        # Non-bank corporate blue chip: strong cash flow quality & low Beneish M-Score
+        assert float(feat_by_tkr["ASII"]["altman_z_score"]) > 2.60
+        assert float(feat_by_tkr["ASII"]["accruals_ratio"]) < 0.0
+        assert float(feat_by_tkr["ASII"]["beneish_m_score"]) < -1.78
+        assert int(feat_by_tkr["ASII"]["dividend_streak_3y"]) == 3
+
+        assert float(feat_by_tkr["ASII"]["short_term_debt_pressure"]) < 1.0
+
+        # Distressed FCA issuer (WSKT): negative equity ROE stays negative, Altman Z'' < 1.81
+        assert float(feat_by_tkr["WSKT"]["altman_z_score"]) < 1.81
+        assert float(feat_by_tkr["WSKT"]["roe_pct"]) < 0.0
+        assert float(feat_by_tkr["WSKT"]["short_term_debt_pressure"]) > 10.0
+        assert int(feat_by_tkr["WSKT"]["dividend_streak_3y"]) == 0
+        assert float(feat_by_tkr["WSKT"]["rev_growth_yoy_pct"]) < 0.0
+
+        # Zero lookahead leakage across all 88 issuer-quarter feature rows
+        leakage_rows = con.execute(
+            "SELECT count(*) FROM feat_distress_anomaly "
+            "WHERE price_trade_date > filing_date OR prior_year_filing_date > filing_date"
+        ).fetchone()
+        assert leakage_rows is not None and int(leakage_rows[0]) == 0
+
+        # Gold screener mart snapshot
+        screener_rows = con.execute("SELECT * FROM mart_screener_snapshot").df()
+        screener_by_tkr = {str(r["ticker"]): r for r in screener_rows.to_dict(orient="records")}
+        assert len(screener_by_tkr) == 8
+        assert screener_by_tkr["WSKT"]["risk_tier"] == "HIGH_RISK"
+        assert float(screener_by_tkr["WSKT"]["distress_prob"]) >= 0.65
+        assert screener_by_tkr["BBCA"]["risk_tier"] == "SAFE"
+        assert screener_by_tkr["ASII"]["risk_tier"] == "SAFE"
+
+    # Verify all 6 Medallion Lakehouse Parquet paths per docs/Implementation_Plan.md §5.2
+    expected_parquet_paths = (
+        lakehouse_root / "silver" / "dim_tickers" / "latest.parquet",
+        lakehouse_root / "silver" / "fct_daily_prices" / "year=2026" / "month=11" / "data.parquet",
+        lakehouse_root
+        / "silver"
+        / "fct_quarterly_financials"
+        / "fiscal_year=2026"
+        / "data.parquet",
+        lakehouse_root / "silver" / "fct_corporate_actions" / "year=2026" / "data.parquet",
+        lakehouse_root / "gold" / "feat_distress_anomaly" / "fiscal_year=2026" / "data.parquet",
+        lakehouse_root / "gold" / "mart_screener_snapshot" / "dt=2026-11-28" / "data.parquet",
+    )
+    for pq_path in expected_parquet_paths:
+        assert pq_path.exists(), f"Missing exported Lakehouse Parquet file: {pq_path}"
+        loaded = pd.read_parquet(pq_path)
+        assert not loaded.empty

@@ -28,11 +28,11 @@
   - [x] EOD OHLCV + dividends collector (`yfinance` for `.JK` tickers with batching and retry backoff in `pipelines/ingestion/market_collector.py`).
   - [x] IDX quarterly financials, disclosures & Notasi Khusus (FCA) collector (`curl_cffi` primary + Playwright fallback in `pipelines/ingestion/idx_collector.py`).
   - [x] Watermark tracking & idempotent writes to Bronze Parquet on R2/B2 (`pipelines/ingestion/runner.py`).
-- [ ] **1.3 dbt-duckdb Silver & Gold Models:**
-  - [ ] Configure `pipelines/dbt/profiles.yml` for local MinIO and production Cloudflare R2 via DuckDB `httpfs`.
-  - [ ] Silver models: `dim_tickers`, `fct_daily_prices`, `fct_quarterly_financials`, `fct_corporate_actions`.
-  - [ ] Gold feature store (`feat_distress_anomaly`): annualized EPS, PER, PBV, ROE, DER, YoY growth, Accruals Ratio, Altman Z-Score, Beneish M-Score, Short-Term Debt Pressure, and sector percentiles.
-  - [ ] Add dbt schema tests (`unique`, `not_null`, `accepted_values`, range checks).
+- [x] **1.3 dbt-duckdb Silver & Gold Models:**
+  - [x] Configure `pipelines/dbt/profiles.yml` for local MinIO and production Cloudflare R2 / Backblaze B2 via DuckDB `httpfs`.
+  - [x] Silver models: `dim_tickers`, `fct_daily_prices`, `fct_quarterly_financials`, `fct_corporate_actions`.
+  - [x] Gold feature store (`feat_distress_anomaly` + `mart_screener_snapshot`): annualized EPS, PER, PBV, ROE, DER, YoY growth, Accruals Ratio, Altman Z-Score, Beneish M-Score, Short-Term Debt Pressure, and sector percentiles.
+  - [x] Add dbt schema tests (`unique`, `not_null`, `accepted_values`, range checks, and singular MLOps zero-leakage / banking-awareness tests).
 - [ ] **1.4 Gold-to-Neon Sync Script:** Write idempotent Postgres bulk upsert job (`pipelines/ingestion/sync_neon.py`) populating `dim_tickers`, `fct_quarterly_financials`, `fct_dividend_calendar`, `mart_screener_latest`, and `pipeline_runs`.
 - [ ] **1.5 Automate Daily ETL:** Create `.github/workflows/etl_daily.yml` running Mon-Fri at 18:30 WIB (post-IDX close) and manual `workflow_dispatch`.
 

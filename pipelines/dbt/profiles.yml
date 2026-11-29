@@ -1,0 +1,48 @@
+# Arthala ID — dbt-duckdb Lakehouse profiles
+# Targets:
+#   - `local` — Local MinIO (`http://localhost:9000`) via DuckDB `httpfs` + offline seed fallback
+#   - `prod`  — Production Cloudflare R2 / Backblaze B2 via DuckDB `httpfs` (S3v4 path-style)
+#   - `ci`    — Airgapped DuckDB profile (zero external network / extension downloads)
+
+arthala_lakehouse:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', 'arthala_local.duckdb') }}"
+      schema: main
+      threads: 1
+      extensions:
+        - httpfs
+        - parquet
+      settings:
+        s3_endpoint: "{{ env_var('R2_ENDPOINT_URL', 'http://localhost:9000') | replace('https://', '') | replace('http://', '') | trim('/') }}"
+        s3_access_key_id: "{{ env_var('R2_ACCESS_KEY_ID', 'arthala') }}"
+        s3_secret_access_key: "{{ env_var('R2_SECRET_ACCESS_KEY', 'password') }}"
+        s3_region: "{{ env_var('R2_REGION', 'auto') }}"
+        s3_url_style: "path"
+        s3_use_ssl: "{{ 'true' if env_var('R2_ENDPOINT_URL', 'http://localhost:9000').startswith('https://') else 'false' }}"
+
+    prod:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', 'arthala_prod.duckdb') }}"
+      schema: main
+      threads: 1
+      extensions:
+        - httpfs
+        - parquet
+      settings:
+        s3_endpoint: "{{ env_var('R2_ENDPOINT_URL', 'https://s3.us-east-005.backblazeb2.com') | replace('https://', '') | replace('http://', '') | trim('/') }}"
+        s3_access_key_id: "{{ env_var('R2_ACCESS_KEY_ID', '') }}"
+        s3_secret_access_key: "{{ env_var('R2_SECRET_ACCESS_KEY', '') }}"
+        s3_region: "{{ env_var('R2_REGION', 'us-east-005') }}"
+        s3_url_style: "path"
+        s3_use_ssl: "{{ 'false' if env_var('R2_ENDPOINT_URL', 'https://s3.us-east-005.backblazeb2.com').startswith('http://') else 'true' }}"
+
+    ci:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', 'arthala_ci.duckdb') }}"
+      schema: main
+      threads: 1
+      extensions:
+        - parquet

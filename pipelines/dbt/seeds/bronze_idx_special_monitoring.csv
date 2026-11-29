@@ -1,0 +1,9 @@
+ticker,company_name,as_of_date,listing_board,special_notations,is_fca_monitoring,sector,sub_sector
+BBCA,PT Bank Central Asia Tbk,2026-11-28,Main,[],False,Financials,Banks
+BBRI,PT Bank Rakyat Indonesia (Persero) Tbk,2026-11-28,Main,[],False,Financials,Banks
+BMRI,PT Bank Mandiri (Persero) Tbk,2026-11-28,Main,[],False,Financials,Banks
+BBNI,PT Bank Negara Indonesia (Persero) Tbk,2026-11-28,Main,[],False,Financials,Banks
+ASII,PT Astra International Tbk,2026-11-28,Main,[],False,Industrials,Multi-sector Holdings
+TLKM,PT Telkom Indonesia (Persero) Tbk,2026-11-28,Main,[],False,Infrastructures,Telecommunication
+UNVR,PT Unilever Indonesia Tbk,2026-11-28,Main,[],False,Consumer Non-Cyclicals,Personal Care Products
+WSKT,PT Waskita Karya (Persero) Tbk,2026-11-28,Watchlist,"[""E"", ""L"", ""X""]",True,Infrastructures,Heavy Constructions & Civil Engineering

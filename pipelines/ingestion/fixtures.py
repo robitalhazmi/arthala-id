@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -325,3 +326,159 @@ def build_fixture_special_monitoring(
             }
         )
     return pd.DataFrame(records)
+
+
+_TICKER_SCALE: dict[str, tuple[float, float]] = {
+    "BBCA": (1.00, 1.08),
+    "BBRI": (1.18, 1.06),
+    "BMRI": (1.12, 1.09),
+    "BBNI": (0.68, 1.05),
+    "ASII": (1.00, 1.06),
+    "TLKM": (0.62, 1.04),
+    "UNVR": (0.19, 1.03),
+    "WSKT": (1.00, 0.82),
+}
+
+
+def _quarter_filing_date(fiscal_year: int, fiscal_quarter: int) -> date:
+    if fiscal_quarter == 1:
+        return date(fiscal_year, 4, 28)
+    if fiscal_quarter == 2:
+        return date(fiscal_year, 7, 29)
+    if fiscal_quarter == 3:
+        return date(fiscal_year, 10, 28)
+    return date(fiscal_year + 1, 3, 25)
+
+
+def build_multi_period_fixture_bundle(
+    tickers: Sequence[str] = DEFAULT_IDX_TICKERS,
+    *,
+    as_of_date: date = date(2026, 11, 28),
+) -> dict[str, pd.DataFrame]:
+    """Build multi-year (2024 Q1 - 2026 Q3) Bronze fixtures for dbt Silver/Gold & ML."""
+    periods: list[tuple[int, int]] = [
+        (2024, 1),
+        (2024, 2),
+        (2024, 3),
+        (2024, 4),
+        (2025, 1),
+        (2025, 2),
+        (2025, 3),
+        (2025, 4),
+        (2026, 1),
+        (2026, 2),
+        (2026, 3),
+    ]
+    norm_tickers = [normalize_idx_ticker(t) for t in tickers if normalize_idx_ticker(t)]
+
+    fin_records: list[dict[str, Any]] = []
+    filing_dates: set[date] = set()
+    for fy, fq in periods:
+        f_dt = _quarter_filing_date(fy, fq)
+        filing_dates.add(f_dt)
+        ytd_frac = fq / 3.0
+        year_offset = fy - 2024
+
+        base_df = build_fixture_financials(norm_tickers, fiscal_year=fy, fiscal_quarter=fq)
+        for row in base_df.to_dict(orient="records"):
+            tkr = str(row["ticker"])
+            size_mult, yoy_mult = _TICKER_SCALE.get(tkr, (1.0, 1.05))
+            growth = yoy_mult**year_offset
+            flow_scale = round(size_mult * growth * ytd_frac, 6)
+            stock_scale = round(size_mult * (growth if tkr != "WSKT" else (1.02**year_offset)), 6)
+
+            rev = round(float(row["revenue_idr"]) * flow_scale, 2)
+            ni = round(float(row["net_income_idr"]) * flow_scale, 2)
+            ocf = round(float(row["operating_cf_idr"]) * flow_scale, 2)
+            ebit = round(float(row["ebit_idr"]) * flow_scale, 2)
+            eps = round(float(row["eps"]) * (growth * ytd_frac), 4)
+
+            assets = round(float(row["total_assets_idr"]) * stock_scale, 2)
+            liab = round(float(row["total_liabilities_idr"]) * stock_scale, 2)
+            eq = (
+                round(assets - liab, 2)
+                if tkr != "WSKT"
+                else round(float(row["total_equity_idr"]) * (1.12**year_offset), 2)
+            )
+            if tkr == "WSKT":
+                liab = round(assets - eq, 2)
+            st_debt = round(float(row["short_term_debt_idr"]) * stock_scale, 2)
+            cash = round(float(row["cash_and_equivalents_idr"]) * stock_scale, 2)
+            ret_earn = round(
+                float(row["retained_earnings_idr"])
+                * (stock_scale if tkr != "WSKT" else (1.10**year_offset)),
+                2,
+            )
+            wc = round(float(row["working_capital_idr"]) * stock_scale, 2)
+            f_iso = f_dt.isoformat()
+            f_hash = compute_filing_hash(tkr, str(fy), f"Q{fq}", f_iso, str(assets), str(ni))
+
+            fin_records.append(
+                {
+                    "ticker": tkr,
+                    "fiscal_year": fy,
+                    "fiscal_quarter": fq,
+                    "filing_date": f_iso,
+                    "revenue_idr": rev,
+                    "net_income_idr": ni,
+                    "operating_cf_idr": ocf,
+                    "total_assets_idr": assets,
+                    "total_liabilities_idr": liab,
+                    "total_equity_idr": eq,
+                    "short_term_debt_idr": st_debt,
+                    "cash_and_equivalents_idr": cash,
+                    "retained_earnings_idr": ret_earn,
+                    "ebit_idr": ebit,
+                    "working_capital_idr": wc,
+                    "eps": eps,
+                    "currency": "IDR",
+                    "filing_hash": f_hash,
+                }
+            )
+
+    price_frames: list[pd.DataFrame] = [
+        build_fixture_ohlcv(norm_tickers, as_of_date=dt, days=1) for dt in sorted(filing_dates)
+    ]
+    price_frames.append(build_fixture_ohlcv(norm_tickers, as_of_date=as_of_date, days=5))
+    ohlcv_df = (
+        pd.concat(price_frames, ignore_index=True)
+        .drop_duplicates(subset=["ticker", "trade_date"], keep="last")
+        .sort_values(by=["ticker", "trade_date"])
+        .reset_index(drop=True)
+    )
+
+    div_frames: list[pd.DataFrame] = []
+    for yr, mult in ((2023, 0.82), (2024, 0.88), (2025, 0.94), (2026, 1.00)):
+        yr_df = build_fixture_dividends(norm_tickers, year=yr)
+        yr_df["dividend_per_share"] = (yr_df["dividend_per_share"] * mult).round(4)
+        div_frames.append(yr_df)
+    dividends_df = pd.concat(div_frames, ignore_index=True)
+
+    return {
+        "bronze_idx_ohlcv": ohlcv_df,
+        "bronze_idx_financials_raw": pd.DataFrame(fin_records),
+        "bronze_idx_dividends_raw": dividends_df,
+        "bronze_idx_disclosures_raw": build_fixture_disclosures(
+            norm_tickers, as_of_date=as_of_date
+        ),
+        "bronze_idx_special_monitoring": build_fixture_special_monitoring(
+            norm_tickers, as_of_date=as_of_date
+        ),
+    }
+
+
+def export_dbt_seed_fixtures(
+    seeds_dir: Path,
+    *,
+    tickers: Sequence[str] = DEFAULT_IDX_TICKERS,
+    as_of_date: date = date(2026, 11, 28),
+) -> dict[str, Path]:
+    """Write deterministic CSV seed files for offline ``dbt-duckdb`` runs and CI."""
+    seeds_dir.mkdir(parents=True, exist_ok=True)
+    bundle = build_multi_period_fixture_bundle(tickers, as_of_date=as_of_date)
+    written: dict[str, Path] = {}
+    for name, df in bundle.items():
+        out_path = seeds_dir / f"{name}.csv"
+        df.to_csv(out_path, index=False)
+        written[name] = out_path
+    return written
