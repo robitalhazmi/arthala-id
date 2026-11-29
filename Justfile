@@ -94,19 +94,25 @@ typecheck:
 test *args:
     uv run pytest --cov {{ args }}
 
+# Validate dbt-duckdb parse, Silver/Gold models, and schema tests
+[group('quality')]
+dbt-check:
+    cd pipelines/dbt && uv run dbt parse --target local && uv run dbt run --target local && uv run dbt test --target local
+
 # Validate docker compose files
 [group('quality')]
 compose-check:
     {{ compose_local }} config -q
     @if [ -f {{ compose_prod }} ]; then docker compose -f {{ compose_prod }} config -q; fi
 
-# Run every Python + compose gate enforced by CI
+# Run every Python + dbt + compose gate enforced by CI
 [group('quality')]
 check:
     uv run ruff check .
     uv run ruff format --check .
     uv run mypy apps/api apps/worker pipelines
     uv run pytest --cov
+    @just dbt-check
     @just compose-check
 
 # Run all pre-commit hooks against the whole repo

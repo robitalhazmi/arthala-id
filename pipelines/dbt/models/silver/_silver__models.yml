@@ -1,0 +1,176 @@
+version: 2
+
+models:
+  - name: dim_tickers
+    description: "Silver IDX Stock Master enriched with latest board & Notasi Khusus / FCA status."
+    columns:
+      - name: ticker
+        description: "4-letter IDX issuer code."
+        tests:
+          - unique
+          - not_null
+      - name: company_name
+        tests:
+          - not_null
+      - name: sector
+        tests:
+          - not_null
+      - name: listing_board
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["Main", "Development", "Acceleration", "Watchlist"]
+      - name: is_fca_monitoring
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [true, false]
+      - name: is_banking_sector
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [true, false]
+      - name: is_active
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [true, false]
+
+  - name: fct_daily_prices
+    description: "Silver deduplicated IDX daily OHLCV prices with daily percentage change."
+    columns:
+      - name: price_key
+        tests:
+          - unique
+          - not_null
+      - name: ticker
+        tests:
+          - not_null
+      - name: trade_date
+        tests:
+          - not_null
+      - name: open_price
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                inclusive: false
+      - name: high_price
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                inclusive: false
+      - name: low_price
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                inclusive: false
+      - name: close_price
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                inclusive: false
+      - name: volume
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                inclusive: true
+
+  - name: fct_quarterly_financials
+    description: "Silver deduplicated IDR-normalized IDX quarterly financial statements."
+    columns:
+      - name: financial_key
+        tests:
+          - unique
+          - not_null
+      - name: ticker
+        tests:
+          - not_null
+      - name: fiscal_year
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 2000
+                max_value: 2100
+      - name: fiscal_quarter
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4]
+      - name: filing_date
+        tests:
+          - not_null
+      - name: revenue_idr
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                inclusive: true
+      - name: total_assets_idr
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                inclusive: false
+      - name: total_liabilities_idr
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                inclusive: true
+      - name: implied_shares
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 1
+                inclusive: true
+
+  - name: fct_corporate_actions
+    description: "Silver deduplicated IDX cash dividend & corporate action calendar."
+    columns:
+      - name: corporate_action_key
+        tests:
+          - unique
+          - not_null
+      - name: ticker
+        tests:
+          - not_null
+      - name: action_type
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - "CASH_DIVIDEND"
+                  - "STOCK_SPLIT"
+                  - "REVERSE_SPLIT"
+                  - "RIGHTS_ISSUE"
+                  - "BONUS_SHARE"
+      - name: cum_date
+        tests:
+          - not_null
+      - name: payout_ratio_pct
+        tests:
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 1000

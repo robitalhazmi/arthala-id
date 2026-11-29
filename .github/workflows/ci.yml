@@ -79,12 +79,13 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      - name: dbt parse + test (offline DuckDB fixtures)
+      - name: dbt parse + run + test (offline DuckDB fixtures)
         if: steps.detect.outputs.present == 'true'
         working-directory: pipelines/dbt
         run: |
           uv sync --frozen
-          uv run dbt parse
+          uv run dbt parse --target local
+          uv run dbt run --target local
           uv run dbt test --target local
 
   web-ci:

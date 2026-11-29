@@ -1,0 +1,36 @@
+name: "arthala_dbt"
+version: "1.0.0"
+config-version: 2
+
+profile: "arthala_lakehouse"
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+target-path: "target"
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+vars:
+  r2_bucket: "arthala-lakehouse"
+  usd_idr_fx_rate: 15800.0
+  default_shares_fallback: 1000000000.0
+  banking_tickers:
+    - "BBCA"
+    - "BBRI"
+    - "BMRI"
+    - "BBNI"
+
+models:
+  arthala_dbt:
+    staging:
+      +materialized: view
+    silver:
+      +materialized: table
+    gold:
+      +materialized: table

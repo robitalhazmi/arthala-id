@@ -1,0 +1,177 @@
+version: 2
+
+models:
+  - name: feat_distress_anomaly
+    description: "Gold v1 ML Feature Store for IDX financial distress & accounting anomaly scoring."
+    columns:
+      - name: feature_key
+        tests:
+          - unique
+          - not_null
+      - name: ticker
+        tests:
+          - not_null
+      - name: sector
+        tests:
+          - not_null
+      - name: is_banking_sector
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [true, false]
+      - name: fiscal_year
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 2000
+                max_value: 2100
+      - name: fiscal_quarter
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4]
+      - name: filing_date
+        tests:
+          - not_null
+      - name: annualized_eps
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: -1000000
+                max_value: 1000000
+      - name: roe_pct
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: -500
+                max_value: 500
+      - name: der
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: -1000
+                max_value: 1000
+      - name: dividend_yield_pct
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: dividend_streak_3y
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 3
+      - name: accruals_ratio
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: -10
+                max_value: 10
+      - name: altman_z_score
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: -50
+                max_value: 100
+      - name: beneish_m_score
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: -50
+                max_value: 50
+      - name: short_term_debt_pressure
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: altman_z_sector_pct
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: roe_sector_pct
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: der_sector_pct
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: accruals_sector_pct
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: beneish_m_sector_pct
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+
+  - name: mart_screener_snapshot
+    description: "Gold EOD IDX stock screener snapshot synced to Neon `mart_screener_latest`."
+    columns:
+      - name: ticker
+        tests:
+          - unique
+          - not_null
+      - name: as_of_date
+        tests:
+          - not_null
+      - name: close_price
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                inclusive: false
+      - name: dividend_yield_pct
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: distress_prob
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: risk_tier
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["SAFE", "WATCH", "HIGH_RISK"]
+      - name: model_version
+        tests:
+          - not_null
