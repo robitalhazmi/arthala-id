@@ -1,0 +1,150 @@
+# Arthala ID — Scheduled Post-Close IDX Medallion ETL (Bronze -> Silver -> Gold -> Neon)
+# Schedule: Mon-Fri at 18:30 WIB (Asia/Jakarta, UTC+7) = 11:30 UTC (`30 11 * * 1-5`)
+# Runs 100% on GitHub Actions (0 MiB RAM impact on the 1 vCPU / 2 GB Coolify VPS).
+name: etl-daily
+
+on:
+  schedule:
+    - cron: "30 11 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Ingestion collection mode (auto falls back cleanly if an endpoint blocks runner IPs)"
+        required: false
+        type: choice
+        default: "auto"
+        options:
+          - "auto"
+          - "live"
+          - "fixtures"
+      tickers:
+        description: "Comma-separated IDX ticker symbols"
+        required: false
+        type: string
+        default: "BBCA,BBRI,BMRI,BBNI,ASII,TLKM,UNVR,WSKT"
+      install_playwright:
+        description: "Install headless Chromium for IDX Playwright anti-bot fallback"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  # Never cancel an in-flight production Lakehouse / Neon sync mid-write.
+  group: etl-daily-production
+  cancel-in-progress: false
+
+env:
+  UV_VERSION: "0.13.0"
+  PYTHON_VERSION: "3.12"
+  APP_ENV: "prod"
+
+jobs:
+  medallion-etl:
+    name: medallion-etl
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      R2_REGION: ${{ secrets.R2_REGION }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+      ETL_MODE: ${{ inputs.mode || 'auto' }}
+      ETL_TICKERS: ${{ inputs.tickers || 'BBCA,BBRI,BMRI,BBNI,ASII,TLKM,UNVR,WSKT' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up uv + Python ${{ env.PYTHON_VERSION }}
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install pipeline dependencies (frozen lockfile)
+        run: uv sync --frozen --group pipelines
+
+      - name: Validate required production cloud secrets
+        run: |
+          missing=0
+          for var_name in R2_ENDPOINT_URL R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET DATABASE_URL; do
+            if [ -z "${!var_name:-}" ]; then
+              echo "::error::Missing required GitHub Repository Secret: ${var_name}"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Install Playwright Chromium fallback browser
+        if: ${{ github.event_name == 'schedule' || inputs.install_playwright != false }}
+        run: uv run playwright install --with-deps chromium
+
+      - name: "Stage 1 — Bronze Ingestion & Pandera Quarantine/DLQ"
+        run: |
+          uv run python -m pipelines.ingestion.runner \
+            --env prod \
+            --mode "${ETL_MODE}" \
+            --tickers "${ETL_TICKERS}"
+
+      - name: "Stage 2 — Silver & Gold Transformations + Data Quality Gate (dbt-duckdb)"
+        working-directory: pipelines/dbt
+        run: |
+          uv run dbt parse --target prod
+          uv run dbt run --target prod
+          uv run dbt test --target prod
+
+      - name: "Stage 3 — Gold-to-Neon Postgres Serving Sync"
+        run: uv run python -m pipelines.ingestion.sync_neon --env prod --source auto
+
+      - name: Publish pipeline_runs summary
+        if: always()
+        run: |
+          {
+            echo "## Arthala ID — Daily Medallion ETL Summary"
+            echo ""
+            echo "- **Trigger:** \`${GITHUB_EVENT_NAME}\`"
+            echo "- **Mode:** \`${ETL_MODE}\`"
+            echo "- **Tickers:** \`${ETL_TICKERS}\`"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ -z "${DATABASE_URL:-}" ] && [ -z "${DATABASE_URL_UNPOOLED:-}" ]; then
+            exit 0
+          fi
+
+          uv run python - <<'PY' >> "$GITHUB_STEP_SUMMARY" || true
+          import os
+          import psycopg
+
+          pg_url = (os.environ.get("DATABASE_URL_UNPOOLED") or os.environ.get("DATABASE_URL") or "").strip()
+          if pg_url:
+              query = """
+                  SELECT DISTINCT ON (pipeline_name)
+                      pipeline_name,
+                      status,
+                      rows_processed,
+                      rows_quarantined,
+                      COALESCE(watermark_value, '-'),
+                      COALESCE(TO_CHAR(finished_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS WIB'), 'running')
+                  FROM pipeline_runs
+                  ORDER BY pipeline_name, started_at DESC;
+              """
+              with psycopg.connect(pg_url, prepare_threshold=None) as conn, conn.cursor() as cur:
+                  cur.execute(query)
+                  rows = cur.fetchall()
+              if rows:
+                  print("| Pipeline | Status | Rows Processed | Quarantined | Watermark | Finished (WIB) |")
+                  print("|---|---|---:|---:|---|---|")
+                  for name, st, proc, quar, wm, fin in rows:
+                      print(f"| `{name}` | `{st}` | {proc} | {quar} | `{wm}` | {fin} |")
+          PY
