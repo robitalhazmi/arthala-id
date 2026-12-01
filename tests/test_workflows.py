@@ -1,0 +1,83 @@
+"""Structural & guardrail tests for GitHub Actions workflows (Task 0.6 & Task 1.5)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load_workflow(filename: str) -> dict[Any, Any]:
+    wf_path = REPO_ROOT / ".github" / "workflows" / filename
+    assert wf_path.exists(), f"Missing GitHub Actions workflow: {wf_path}"
+    loaded = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+    assert isinstance(loaded, dict)
+    return loaded
+
+
+def _get_triggers(workflow: dict[Any, Any]) -> dict[str, Any]:
+    # PyYAML (YAML 1.1) parses bare `on:` as boolean `True`.
+    triggers = workflow.get("on") or workflow.get(True)
+    assert isinstance(triggers, dict)
+    return triggers
+
+
+def test_etl_daily_workflow_schedule_dispatch_and_wap_stages() -> None:
+    """Verify 18:30 WIB Mon-Fri schedule, workflow_dispatch, and Write-Audit-Publish order."""
+    wf = _load_workflow("etl_daily.yml")
+    assert wf["name"] == "etl-daily"
+    assert wf["permissions"] == {"contents": "read"}
+
+    # Never cancel an in-flight production ETL sync mid-write.
+    concurrency = wf["concurrency"]
+    assert concurrency["cancel-in-progress"] is False
+
+    triggers = _get_triggers(wf)
+    schedules = triggers["schedule"]
+    assert isinstance(schedules, list) and len(schedules) == 1
+    # 18:30 WIB (UTC+7) == 11:30 UTC Monday-Friday
+    assert schedules[0]["cron"] == "30 11 * * 1-5"
+
+    dispatch = triggers["workflow_dispatch"]
+    inputs = dispatch["inputs"]
+    assert inputs["mode"]["options"] == ["auto", "live", "fixtures"]
+    assert "BBCA" in inputs["tickers"]["default"]
+    assert inputs["install_playwright"]["type"] == "boolean"
+
+    job = wf["jobs"]["medallion-etl"]
+    assert job["runs-on"] == "ubuntu-latest"
+
+    job_env = job["env"]
+    for secret_var in (
+        "R2_ENDPOINT_URL",
+        "R2_ACCESS_KEY_ID",
+        "R2_SECRET_ACCESS_KEY",
+        "R2_BUCKET",
+        "R2_REGION",
+        "DATABASE_URL",
+        "DATABASE_URL_UNPOOLED",
+    ):
+        assert secret_var in job_env
+
+    run_scripts = [str(step.get("run", "")) for step in job["steps"] if "run" in step]
+    joined = "\n".join(run_scripts)
+
+    idx_bronze = joined.find("python -m pipelines.ingestion.runner")
+    idx_dbt_run = joined.find("dbt run --target prod")
+    idx_dbt_test = joined.find("dbt test --target prod")
+    idx_neon_sync = joined.find("python -m pipelines.ingestion.sync_neon")
+
+    assert idx_bronze != -1
+    assert idx_dbt_run > idx_bronze
+    assert idx_dbt_test > idx_dbt_run
+    assert idx_neon_sync > idx_dbt_test
+
+
+def test_ci_workflow_preserves_required_branch_protection_jobs() -> None:
+    """Ensure required `main` branch protection jobs stay intact in `ci.yml`."""
+    wf = _load_workflow("ci.yml")
+    expected_jobs = {"python-ci", "dbt-ci", "web-ci", "compose-validate", "gitleaks"}
+    assert expected_jobs.issubset(set(wf["jobs"].keys()))
