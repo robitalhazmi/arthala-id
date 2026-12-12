@@ -1,0 +1,237 @@
+"""Offline unit & integration tests for ``pipelines/ml/train.py`` (Task 2.2)."""
+
+from __future__ import annotations
+
+import io
+import json
+import math
+from pathlib import Path
+
+import joblib
+import mlflow.lightgbm
+import numpy as np
+import pandas as pd
+import pytest
+from mlflow.tracking import MlflowClient
+
+from pipelines.ml.labels import MODEL_FEATURE_COLUMNS
+from pipelines.ml.train import (
+    LightGBMHyperparams,
+    TrainingSettings,
+    build_offline_training_dataset,
+    compute_classification_metrics,
+    compute_scale_pos_weight,
+    configure_mlflow_s3_env,
+    log_training_run_to_mlflow,
+    main,
+    prepare_feature_matrix,
+    train_and_evaluate,
+    validate_no_target_leakage_columns,
+)
+
+
+class FakeS3PutClient:
+    """In-memory S3 mock recording uploaded inference bundles and metadata JSON."""
+
+    def __init__(self) -> None:
+        self.objects: dict[tuple[str, str], bytes] = {}
+
+    def put_object(
+        self,
+        *,
+        Bucket: str,  # noqa: N803
+        Key: str,  # noqa: N803
+        Body: bytes,  # noqa: N803
+        ContentType: str = "application/octet-stream",  # noqa: N803
+    ) -> dict[str, str]:
+        self.objects[(Bucket, Key)] = Body
+        return {"ContentType": ContentType}
+
+
+def test_leakage_guard_feature_matrix_and_imbalance_weights() -> None:
+    """Verify target-leakage rejection, numeric scrubbing, class weights, and metrics."""
+    with pytest.raises(ValueError, match="Target leakage detected"):
+        validate_no_target_leakage_columns([*MODEL_FEATURE_COLUMNS, "is_fca_monitoring"])
+    with pytest.raises(ValueError, match="Target leakage detected"):
+        validate_no_target_leakage_columns(["altman_z_score", "label_distress"])
+    with pytest.raises(ValueError, match="must not be empty"):
+        validate_no_target_leakage_columns([])
+
+    raw_df = pd.DataFrame(
+        [
+            {
+                "is_banking_sector": True,
+                "altman_z_score": 6.5,
+                "beneish_m_score": float("inf"),
+                "accruals_ratio": float("-inf"),
+            },
+            {
+                "is_banking_sector": False,
+                "altman_z_score": 1.2,
+                "beneish_m_score": -1.1,
+                "accruals_ratio": 0.15,
+            },
+        ]
+    )
+    mat = prepare_feature_matrix(
+        raw_df,
+        feature_columns=(
+            "is_banking_sector",
+            "altman_z_score",
+            "beneish_m_score",
+            "accruals_ratio",
+        ),
+    )
+    assert mat["is_banking_sector"].tolist() == [1.0, 0.0]
+    assert math.isnan(float(mat.iloc[0]["beneish_m_score"]))
+    assert math.isnan(float(mat.iloc[0]["accruals_ratio"]))
+
+    # Class-imbalance weights strictly bounded in [1.0, max_weight]
+    assert compute_scale_pos_weight([0] * 90 + [1] * 10, max_weight=25.0) == 9.0
+    assert compute_scale_pos_weight([0] * 500 + [1] * 2, max_weight=25.0) == 25.0
+    assert compute_scale_pos_weight([0, 1, 1, 1], max_weight=25.0) == 1.0
+    assert compute_scale_pos_weight([0, 0, 0], max_weight=25.0) == 1.0
+
+    # Metrics check (both balanced and degenerate 1-class)
+    m = compute_classification_metrics([0, 0, 1, 1], [0.05, 0.15, 0.85, 0.95])
+    assert m.pr_auc == 1.0
+    assert m.roc_auc == 1.0
+    assert m.brier_score < 0.05
+    assert m.f1_at_50 == 1.0
+
+    m_single = compute_classification_metrics([0, 0, 0], [0.1, 0.2, 0.3])
+    assert m_single.roc_auc is None
+    assert m_single.pr_auc == 0.0
+
+
+def test_time_based_cv_training_and_holdout_evaluation() -> None:
+    """Verify expanding-window CV, zero temporal overlap, and banking vs distressed scoring."""
+    labeled_df, summary = build_offline_training_dataset(horizon_days=365)
+    assert summary.rows_total == 176
+    assert summary.positives_total >= 10
+    assert "is_fca_monitoring" not in labeled_df.columns
+
+    hp = LightGBMHyperparams(n_estimators=50, learning_rate=0.08, num_leaves=15, max_depth=4)
+    result = train_and_evaluate(labeled_df, summary, hyperparams=hp, n_cv_splits=3)
+
+    assert len(result.fold_results) == 3
+    for fr in result.fold_results:
+        assert fr.train_max_date < fr.val_min_date
+        assert fr.scale_pos_weight >= 1.0
+        assert 0.0 <= fr.metrics.brier_score <= 1.0
+        assert 0.0 <= fr.metrics.pr_auc <= 1.0
+
+    assert result.holdout_train_max_date < result.holdout_test_min_date
+    assert result.holdout_metrics.pr_auc >= 0.80
+    assert result.holdout_metrics.roc_auc is not None and result.holdout_metrics.roc_auc >= 0.80
+    assert result.holdout_metrics.brier_score <= 0.25
+    assert set(result.feature_importances.keys()) == set(MODEL_FEATURE_COLUMNS)
+
+    # Verify banking issuers stay low-risk while distressed WSKT scores high-risk
+    latest_q = labeled_df[
+        (labeled_df["fiscal_year"] == 2026) & (labeled_df["fiscal_quarter"] == 3)
+    ].copy()
+    x_latest = prepare_feature_matrix(latest_q, result.feature_columns)
+    probs = np.asarray(result.model.predict_proba(x_latest), dtype=float)[:, 1]
+    prob_by_ticker = dict(zip(latest_q["ticker"].tolist(), probs.tolist(), strict=True))
+
+    for bank in ("BBCA", "BBRI", "BMRI", "BBNI"):
+        assert prob_by_ticker[bank] < 0.30, f"Bank {bank} false positive: {prob_by_ticker[bank]}"
+    assert prob_by_ticker["WSKT"] >= 0.65, f"WSKT distress missed: {prob_by_ticker['WSKT']}"
+
+
+def test_mlflow_tracking_registry_staging_alias_and_s3_bundle_upload(tmp_path: Path) -> None:
+    """Verify MLflow SQLite tracking, Model Registry staging alias, artifacts, and S3 bundle."""
+    labeled_df, summary = build_offline_training_dataset(horizon_days=365)
+    hp = LightGBMHyperparams(n_estimators=30, learning_rate=0.1, num_leaves=7, max_depth=3)
+    result = train_and_evaluate(labeled_df, summary, hyperparams=hp, n_cv_splits=2)
+
+    tracking_uri = f"sqlite:///{tmp_path / 'mlflow.db'}"
+    artifact_root = (tmp_path / "mlartifacts").resolve().as_uri()
+    settings = TrainingSettings(
+        MLFLOW_TRACKING_URI=tracking_uri,
+        MLFLOW_ARTIFACT_ROOT=artifact_root,
+        MLFLOW_EXPERIMENT_NAME="arthala-distress-test",
+        MLFLOW_MODEL_NAME="arthala-distress-lgbm-test",
+        R2_BUCKET="arthala-lakehouse",
+    )
+    fake_s3 = FakeS3PutClient()
+
+    logged = log_training_run_to_mlflow(
+        result,
+        labeled_df,
+        settings=settings,
+        env_mode="local",
+        upload_bundle_s3=True,
+        s3_client=fake_s3,
+    )
+
+    assert logged.run_id
+    assert logged.model_version == "1"
+    assert logged.bundle_s3_uri is not None
+
+    # Verify MLflow tracking metadata & Model Registry 'staging' alias
+    client = MlflowClient(tracking_uri=tracking_uri)
+    run_data = client.get_run(logged.run_id).data
+    assert run_data.params["n_estimators"] == "30"
+    assert run_data.tags["dataset_sha256"] == summary.dataset_sha256
+    assert run_data.tags["author"] == "Robit Al Hazmi"
+    assert "cv_pr_auc_mean" in run_data.metrics
+    assert "holdout_pr_auc" in run_data.metrics
+    assert "holdout_brier_score" in run_data.metrics
+
+    staged_mv = client.get_model_version_by_alias("arthala-distress-lgbm-test", "staging")
+    assert str(staged_mv.version) == "1"
+    assert staged_mv.run_id == logged.run_id
+
+    # Verify logged MLflow LightGBM model reloads and reproduces predictions
+    reloaded_model = mlflow.lightgbm.load_model(logged.model_uri)
+    x_check = prepare_feature_matrix(labeled_df.head(5), result.feature_columns)
+    orig_pred = np.asarray(result.model.predict_proba(x_check), dtype=float)[:, 1]
+    reloaded_pred = np.asarray(reloaded_model.predict_proba(x_check), dtype=float)[:, 1]
+    assert np.allclose(orig_pred, reloaded_pred, atol=1e-6)
+
+    # Verify compact joblib inference bundle & metadata uploaded to S3
+    bundle_key = (
+        f"mlflow-artifacts/bundles/arthala-distress-lgbm-test/{logged.run_id}/model_bundle.joblib"
+    )
+    meta_key = f"mlflow-artifacts/bundles/arthala-distress-lgbm-test/{logged.run_id}/metadata.json"
+    assert ("arthala-lakehouse", bundle_key) in fake_s3.objects
+    assert ("arthala-lakehouse", meta_key) in fake_s3.objects
+
+    loaded_bundle = joblib.load(io.BytesIO(fake_s3.objects[("arthala-lakehouse", bundle_key)]))
+    assert loaded_bundle["feature_columns"] == list(MODEL_FEATURE_COLUMNS)
+    assert loaded_bundle["dataset_sha256"] == summary.dataset_sha256
+    loaded_meta = json.loads(fake_s3.objects[("arthala-lakehouse", meta_key)].decode("utf-8"))
+    assert loaded_meta["mlflow_run_id"] == logged.run_id
+
+
+def test_configure_mlflow_s3_env_and_cli_main_offline(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify S3v4 path-style env bindings and offline CLI execution."""
+    s3_settings = TrainingSettings(
+        MLFLOW_ARTIFACT_ROOT="s3://arthala-lakehouse/mlflow-artifacts",
+        MLFLOW_S3_ENDPOINT_URL="https://s3.us-east-005.backblazeb2.com",
+        R2_ACCESS_KEY_ID="test-key-id",
+        R2_SECRET_ACCESS_KEY="password",
+        R2_REGION="us-east-005",
+    )
+    monkeypatch.delenv("MLFLOW_S3_ENDPOINT_URL", raising=False)
+    monkeypatch.delenv("AWS_ACCESS_KEY_ID", raising=False)
+    monkeypatch.delenv("AWS_SECRET_ACCESS_KEY", raising=False)
+    monkeypatch.delenv("AWS_S3_ADDRESSING_STYLE", raising=False)
+
+    configure_mlflow_s3_env(s3_settings)
+    assert s3_settings.resolved_s3_endpoint() == "https://s3.us-east-005.backblazeb2.com"
+
+    # Run CLI entrypoint cleanly in offline fixture mode with isolated SQLite + local artifacts
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{tmp_path / 'cli_mlflow.db'}")
+    monkeypatch.setenv("MLFLOW_ARTIFACT_ROOT", (tmp_path / "cli_artifacts").resolve().as_uri())
+    monkeypatch.setenv("MLFLOW_EXPERIMENT_NAME", "arthala-cli-test")
+    monkeypatch.setenv("MLFLOW_MODEL_NAME", "arthala-cli-lgbm")
+    monkeypatch.setenv("R2_ENDPOINT_URL", "http://localhost:9000")
+
+    exit_code = main(["--env", "local", "--source", "fixtures", "--n-estimators", "25"])
+    assert exit_code == 0

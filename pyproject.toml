@@ -68,7 +68,19 @@ show_error_codes = true
 exclude = ["^apps/web/", "^pipelines/dbt/"]
 
 [[tool.mypy.overrides]]
-module = ["boto3.*", "botocore.*", "pyarrow.*", "yfinance.*", "curl_cffi.*", "dbt.*", "duckdb.*"]
+module = [
+    "boto3.*",
+    "botocore.*",
+    "pyarrow.*",
+    "yfinance.*",
+    "curl_cffi.*",
+    "dbt.*",
+    "duckdb.*",
+    "lightgbm.*",
+    "sklearn.*",
+    "mlflow.*",
+    "joblib.*",
+]
 ignore_missing_imports = true
 
 # -----------------------------------------------------------------------------
@@ -94,6 +106,7 @@ exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
 [dependency-groups]
 dev = [
     { include-group = "pipelines" },
+    { include-group = "ml" },
     "mypy>=2.4.1",
     "pandas-stubs>=3.1.0.261029",
     "pre-commit>=4.7.0",
@@ -120,4 +133,10 @@ pipelines = [
     "pyyaml>=6.0.4",
     "structlog>=26.1.0",
     "yfinance>=1.8.0",
+]
+ml = [
+    "joblib>=1.6.0",
+    "lightgbm>=4.7.0",
+    "mlflow>=3.18.1",
+    "scikit-learn>=1.10.0",
 ]
