@@ -49,7 +49,7 @@ services:
   minio:
     # The official minio/minio image is no longer published on Docker Hub.
     # Chainguard's free, source-built MinIO image is used instead, pinned by digest.
-    image: cgr.dev/chainguard/minio@sha256:fdbc0d5b977a24ad86a8525f49c6bec64fe869742f92b9009957e67f80729ae4
+    image: cgr.dev/chainguard/minio@sha256:3afa53f93cbc0f3301d3d0fb455a66462b0195f0010d587c2f589dcec0a6627e
     restart: unless-stopped
     command: ["server", "/data", "--address", ":9000", "--console-address", ":9001"]
     environment:
