@@ -81,6 +81,7 @@ module = [
     "mlflow.*",
     "joblib.*",
     "shap.*",
+    "evidently.*",
 ]
 ignore_missing_imports = true
 
@@ -109,7 +110,7 @@ dev = [
     { include-group = "pipelines" },
     { include-group = "ml" },
     "mypy>=2.4.1",
-    "pandas-stubs>=3.1.0.261029",
+    "pandas-stubs>=2.2.3,<3",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
@@ -123,7 +124,7 @@ pipelines = [
     "dbt-duckdb>=1.11.1",
     "duckdb>=2.0.1",
     "httpx>=0.28.1",
-    "pandas>=3.1.1",
+    "pandas>=2.2.3,<3",
     "pandera>=0.36.0",
     "playwright>=1.65.2",
     "prometheus-client>=0.26.0",
@@ -136,6 +137,7 @@ pipelines = [
     "yfinance>=1.8.0",
 ]
 ml = [
+    "evidently>=0.7.23",
     "joblib>=1.6.0",
     "lightgbm>=4.7.0",
     "mlflow>=3.18.1",
