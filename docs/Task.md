@@ -44,7 +44,7 @@
 - [x] **2.3 Bilingual SHAP Explainability Engine:** Build `pipelines/ml/explain.py` computing `TreeExplainer` values and mapping Top-3 drivers to structured English (`shap_top3_en`) and Bahasa Indonesia (`shap_top3_id`) explanations.
 - [x] **2.4 Model Promotion Gate & Batch Scorer:** Automate `Staging` -> `Production` promotion only if candidate PR-AUC beats current production baseline (`pipelines/ml/promote.py`); run daily batch scoring to update `mart_screener_latest` (`pipelines/ml/score.py` + `.github/workflows/etl_daily.yml`).
 - [x] **2.5 Evidently AI Drift Monitoring:** Implement `pipelines/ml/monitor.py` comparing latest quarterly feature distributions against training baseline, storing HTML/JSON reports in R2, updating `pipeline_runs.drift_detected`, and opening a GitHub Issue on drift breach.
-- [ ] **2.6 Weekly Retraining Workflow:** Create `.github/workflows/ml_retrain.yml` running weekly + triggered on drift alerts.
+- [x] **2.6 Weekly Retraining Workflow:** Create `.github/workflows/ml_retrain.yml` running weekly + triggered on drift alerts.
 
 ---
 

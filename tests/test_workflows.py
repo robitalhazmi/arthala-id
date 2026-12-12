@@ -85,3 +85,71 @@ def test_ci_workflow_preserves_required_branch_protection_jobs() -> None:
     wf = _load_workflow("ci.yml")
     expected_jobs = {"python-ci", "dbt-ci", "web-ci", "compose-validate", "gitleaks"}
     assert expected_jobs.issubset(set(wf["jobs"].keys()))
+
+
+def test_ml_retrain_workflow_triggers_security_and_mlops_stages() -> None:
+    """Verify weekly cron, drift-alert triggers, public-repo issue guard, and MLOps stage order."""
+    wf = _load_workflow("ml_retrain.yml")
+    assert wf["name"] == "ml-retrain"
+    assert wf["permissions"] == {"contents": "read", "issues": "write"}
+
+    # Never cancel an in-flight model registry promotion or Neon batch score mid-write.
+    concurrency = wf["concurrency"]
+    assert concurrency["cancel-in-progress"] is False
+
+    triggers = _get_triggers(wf)
+    schedules = triggers["schedule"]
+    assert isinstance(schedules, list) and len(schedules) == 1
+    # Weekly Sunday 20:00 UTC = Monday 03:00 WIB
+    assert schedules[0]["cron"] == "0 20 * * 0"
+
+    issues_trigger = triggers["issues"]
+    assert set(issues_trigger["types"]) == {"opened", "labeled"}
+
+    repo_dispatch = triggers["repository_dispatch"]
+    assert "ml-drift-detected" in repo_dispatch["types"]
+
+    dispatch_inputs = triggers["workflow_dispatch"]["inputs"]
+    assert dispatch_inputs["source"]["options"] == ["auto", "s3", "fixtures"]
+    assert dispatch_inputs["dry_run_promote"]["type"] == "boolean"
+    assert dispatch_inputs["skip_drift_check"]["type"] == "boolean"
+
+    job = wf["jobs"]["ml-retrain"]
+    assert job["runs-on"] == "ubuntu-latest"
+
+    # Public-repo security guard: issues trigger must require `ml-drift` label + trusted actor.
+    job_if = str(job.get("if", ""))
+    assert "ml-drift" in job_if
+    assert "github.event_name != 'issues'" in job_if
+
+    job_env = job["env"]
+    for secret_var in (
+        "R2_ENDPOINT_URL",
+        "R2_ACCESS_KEY_ID",
+        "R2_SECRET_ACCESS_KEY",
+        "R2_BUCKET",
+        "R2_REGION",
+        "DATABASE_URL",
+        "DATABASE_URL_UNPOOLED",
+        "GITHUB_TOKEN",
+    ):
+        assert secret_var in job_env
+
+    run_scripts = [str(step.get("run", "")) for step in job["steps"] if "run" in step]
+    joined = "\n".join(run_scripts)
+
+    assert "--group ml" in joined
+    idx_monitor = joined.find("python -m pipelines.ml.monitor")
+    idx_labels = joined.find("python -m pipelines.ml.labels")
+    idx_train = joined.find("python -m pipelines.ml.train")
+    idx_promote = joined.find("python -m pipelines.ml.promote")
+    idx_score = joined.find("python -m pipelines.ml.score")
+
+    assert idx_monitor != -1
+    assert idx_labels > idx_monitor
+    assert idx_train > idx_labels
+    assert idx_promote > idx_train
+    assert idx_score > idx_promote
+    assert "--open-github-issue" in joined
+    assert "--publish-bundle-s3" in joined
+    assert "--upload-bundle-s3" in joined
