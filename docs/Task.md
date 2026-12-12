@@ -39,7 +39,7 @@
 ---
 
 ## Phase 2: v1 Flagship ML & Full MLOps Pipeline (Distress & Anomaly Score)
-- [ ] **2.1 Ground-Truth Label Builder:** Construct historical training dataset labeling IDX Notasi Khusus / FCA, delistings, and severe earnings/cash-flow collapses from Bronze/Silver history.
+- [x] **2.1 Ground-Truth Label Builder:** Construct historical training dataset labeling IDX Notasi Khusus / FCA, delistings, and severe earnings/cash-flow collapses from Bronze/Silver history (`pipelines/ml/labels.py`).
 - [ ] **2.2 LightGBM Training & MLflow Tracking:** Implement `pipelines/ml/train.py` using time-based cross-validation (no lookahead leakage), class-imbalance handling, PR-AUC / ROC-AUC / Brier metrics, logging parameters and artifacts to MLflow (backed by R2).
 - [ ] **2.3 Bilingual SHAP Explainability Engine:** Build `pipelines/ml/explain.py` computing `TreeExplainer` values and mapping Top-3 drivers to structured English (`shap_top3_en`) and Bahasa Indonesia (`shap_top3_id`) explanations.
 - [ ] **2.4 Model Promotion Gate & Batch Scorer:** Automate `Staging` -> `Production` promotion only if candidate PR-AUC beats current production baseline; run daily batch scoring to update `mart_screener_latest`.
