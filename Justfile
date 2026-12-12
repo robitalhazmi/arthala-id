@@ -134,6 +134,16 @@ etl-local:
 ml-train:
     uv run python -m pipelines.ml.train --env local
 
+# Evaluate MLflow @staging vs @production PR-AUC gate locally (Phase 2)
+[group('pipelines')]
+ml-promote:
+    uv run python -m pipelines.ml.promote --env local
+
+# Run daily batch LightGBM + bilingual SHAP scoring locally (Phase 2)
+[group('pipelines')]
+ml-score:
+    uv run python -m pipelines.ml.score --env local --source auto --model-source auto
+
 # Evidently drift check locally (Phase 2)
 [group('pipelines')]
 ml-monitor:

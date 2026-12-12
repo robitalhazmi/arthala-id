@@ -54,6 +54,10 @@ jobs:
       R2_REGION: ${{ secrets.R2_REGION }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+      MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+      MLFLOW_ARTIFACT_ROOT: s3://${{ secrets.R2_BUCKET }}/mlflow-artifacts
+      MLFLOW_S3_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+      MLFLOW_MODEL_NAME: arthala-distress-lgbm
       ETL_MODE: ${{ inputs.mode || 'auto' }}
       ETL_TICKERS: ${{ inputs.tickers || 'BBCA,BBRI,BMRI,BBNI,ASII,TLKM,UNVR,WSKT' }}
 
@@ -69,8 +73,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      - name: Install pipeline dependencies (frozen lockfile)
-        run: uv sync --frozen --group pipelines
+      - name: Install pipeline and ML scoring dependencies (frozen lockfile)
+        run: uv sync --frozen --group pipelines --group ml
 
       - name: Validate required production cloud secrets
         run: |
@@ -105,6 +109,15 @@ jobs:
 
       - name: "Stage 3 — Gold-to-Neon Postgres Serving Sync"
         run: uv run python -m pipelines.ingestion.sync_neon --env prod --source auto
+
+      - name: "Stage 4 — Daily Batch ML Scoring & Bilingual SHAP Update (Neon)"
+        run: |
+          uv run python -m pipelines.ml.score \
+            --env prod \
+            --source auto \
+            --model-source auto \
+            --write-predictions-s3 \
+            --allow-missing-model
 
       - name: Publish pipeline_runs summary
         if: always()
