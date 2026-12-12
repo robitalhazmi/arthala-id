@@ -1,0 +1,300 @@
+# Arthala ID — Weekly & Drift-Triggered LightGBM Retraining, Promotion Gate & Batch Scoring
+# Schedule: Weekly Sunday 20:00 UTC = Monday 03:00 WIB (before Monday IDX open, off-peak from etl_daily)
+# Drift Triggers:
+#   - GitHub Issue labeled `ml-drift` (by repo owner/collaborator or `pipelines.ml.monitor`)
+#   - Repository dispatch event `ml-drift-detected`
+#   - Manual `workflow_dispatch` with operator controls
+# Runs 100% on GitHub Actions (0 MiB RAM impact on the 1 vCPU / 2 GB Coolify VPS).
+name: ml-retrain
+
+on:
+  schedule:
+    - cron: "0 20 * * 0"
+  issues:
+    types: [opened, labeled]
+  repository_dispatch:
+    types: [ml-drift-detected]
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "Feature & label data source ('auto' prefers S3 Lakehouse; 'fixtures' runs offline panel)"
+        required: false
+        type: choice
+        default: "auto"
+        options:
+          - "auto"
+          - "s3"
+          - "fixtures"
+      horizon_days:
+        description: "Forward distress label horizon in calendar days"
+        required: false
+        type: string
+        default: "365"
+      n_estimators:
+        description: "LightGBM boosting rounds"
+        required: false
+        type: string
+        default: "150"
+      drift_share:
+        description: "Evidently drifted-feature share threshold [0, 1]"
+        required: false
+        type: string
+        default: "0.30"
+      min_improvement:
+        description: "Minimum PR-AUC margin required above current @production baseline"
+        required: false
+        type: string
+        default: "0.0"
+      allow_tie_brier:
+        description: "Allow promotion on exact PR-AUC tie when candidate achieves lower Brier score"
+        required: false
+        type: boolean
+        default: false
+      skip_drift_check:
+        description: "Skip Stage 1 Evidently drift check (train & gate only)"
+        required: false
+        type: boolean
+        default: false
+      dry_run_promote:
+        description: "Evaluate PR-AUC gate without mutating @production alias or S3 pointer"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  # Never cancel an in-flight MLflow Model Registry promotion or Neon batch score mid-write.
+  group: ml-retrain-production
+  cancel-in-progress: false
+
+env:
+  UV_VERSION: "0.13.0"
+  PYTHON_VERSION: "3.12"
+  APP_ENV: "prod"
+
+jobs:
+  ml-retrain:
+    name: ml-retrain
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Guard public-repo `issues` trigger: run ONLY for `ml-drift` labeled issues authorized by
+    # collaborator labeling, repo owner, or GitHub Actions automation.
+    if: >-
+      github.event_name != 'issues' || (
+        contains(github.event.issue.labels.*.name, 'ml-drift') && (
+          github.event.action == 'labeled' ||
+          github.actor == 'github-actions[bot]' ||
+          github.event.issue.author_association == 'OWNER' ||
+          github.event.issue.author_association == 'MEMBER' ||
+          github.event.issue.author_association == 'COLLABORATOR'
+        )
+      )
+    env:
+      R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      R2_REGION: ${{ secrets.R2_REGION }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+      MLFLOW_TRACKING_URI_SECRET: ${{ secrets.MLFLOW_TRACKING_URI }}
+      MLFLOW_ARTIFACT_ROOT: s3://${{ secrets.R2_BUCKET }}/mlflow-artifacts
+      MLFLOW_S3_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+      MLFLOW_EXPERIMENT_NAME: arthala-distress-v1
+      MLFLOW_MODEL_NAME: arthala-distress-lgbm
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      ML_SOURCE: ${{ inputs.source || 'auto' }}
+      ML_HORIZON_DAYS: ${{ inputs.horizon_days || '365' }}
+      ML_N_ESTIMATORS: ${{ inputs.n_estimators || '150' }}
+      ML_DRIFT_SHARE: ${{ inputs.drift_share || '0.30' }}
+      ML_MIN_IMPROVEMENT: ${{ inputs.min_improvement || '0.0' }}
+      ML_ALLOW_TIE_BRIER: ${{ inputs.allow_tie_brier == true && 'true' || 'false' }}
+      ML_DRY_RUN_PROMOTE: ${{ inputs.dry_run_promote == true && 'true' || 'false' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up uv + Python ${{ env.PYTHON_VERSION }}
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install pipeline and ML dependencies (frozen lockfile)
+        run: uv sync --frozen --group pipelines --group ml
+
+      - name: Validate production cloud secrets & resolve MLflow tracking URI
+        run: |
+          missing=0
+          for var_name in R2_ENDPOINT_URL R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET DATABASE_URL; do
+            if [ -z "${!var_name:-}" ]; then
+              echo "::error::Missing required GitHub Repository Secret: ${var_name}"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+          uv run python - <<'PY'
+          import os
+          from pathlib import Path
+
+          explicit = os.environ.get("MLFLOW_TRACKING_URI_SECRET", "").strip()
+          if explicit:
+              uri = explicit
+          else:
+              pg = (
+                  os.environ.get("DATABASE_URL_UNPOOLED")
+                  or os.environ.get("DATABASE_URL")
+                  or ""
+              ).strip()
+              if pg.startswith("postgres://"):
+                  uri = "postgresql+psycopg://" + pg[len("postgres://") :]
+              elif pg.startswith("postgresql://"):
+                  uri = "postgresql+psycopg://" + pg[len("postgresql://") :]
+              else:
+                  uri = pg
+
+          if not uri:
+              raise SystemExit("Unable to resolve MLFLOW_TRACKING_URI from secrets")
+
+          print(f"::add-mask::{uri}")
+          env_file = Path(os.environ["GITHUB_ENV"])
+          with env_file.open("a", encoding="utf-8") as fh:
+              fh.write(f"MLFLOW_TRACKING_URI={uri}\n")
+          PY
+
+      - name: "Stage 1 — Evidently AI Quarterly Drift Monitor & Alerting"
+        if: ${{ inputs.skip_drift_check != true }}
+        run: |
+          uv run python -m pipelines.ml.monitor \
+            --env prod \
+            --source "${ML_SOURCE}" \
+            --reference-source auto \
+            --drift-share "${ML_DRIFT_SHARE}" \
+            --upload-s3 \
+            --output-dir artifacts/drift \
+            --open-github-issue
+
+      - name: Upload Evidently drift report workflow artifact
+        if: ${{ always() && hashFiles('artifacts/drift/drift_report.html') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidently-drift-report-${{ github.run_id }}
+          path: artifacts/drift/
+          retention-days: 30
+
+      - name: "Stage 2 — Causal Ground-Truth Label Dataset Snapshot"
+        if: ${{ env.ML_SOURCE != 'fixtures' }}
+        run: |
+          uv run python -m pipelines.ml.labels \
+            --env prod \
+            --source "${ML_SOURCE}" \
+            --horizon-days "${ML_HORIZON_DAYS}" \
+            --upload-s3
+
+      - name: "Stage 3 — LightGBM Time-Series CV Training & MLflow @staging Registration"
+        run: |
+          uv run python -m pipelines.ml.train \
+            --env prod \
+            --source "${ML_SOURCE}" \
+            --horizon-days "${ML_HORIZON_DAYS}" \
+            --n-estimators "${ML_N_ESTIMATORS}" \
+            --upload-bundle-s3
+
+      - name: "Stage 4 — MLflow @staging -> @production PR-AUC Promotion Gate"
+        run: |
+          flags=(
+            --env prod
+            --min-improvement "${ML_MIN_IMPROVEMENT}"
+            --publish-bundle-s3
+          )
+          if [ "${ML_ALLOW_TIE_BRIER}" = "true" ]; then
+            flags+=(--allow-tie-brier)
+          fi
+          if [ "${ML_DRY_RUN_PROMOTE}" = "true" ]; then
+            flags+=(--dry-run)
+          fi
+          uv run python -m pipelines.ml.promote "${flags[@]}"
+
+      - name: "Stage 5 — Refresh Neon mart_screener_latest with Active @production Model"
+        run: |
+          uv run python -m pipelines.ml.score \
+            --env prod \
+            --source "${ML_SOURCE}" \
+            --model-source auto \
+            --write-predictions-s3 \
+            --allow-missing-model
+
+      - name: Publish MLOps retraining & registry summary
+        if: always()
+        run: |
+          {
+            echo "## Arthala ID — Weekly / Drift-Triggered MLOps Summary"
+            echo ""
+            echo "- **Trigger:** \`${GITHUB_EVENT_NAME}\`"
+            echo "- **Source:** \`${ML_SOURCE}\`"
+            echo "- **Horizon Days:** \`${ML_HORIZON_DAYS}\`"
+            echo "- **LightGBM Estimators:** \`${ML_N_ESTIMATORS}\`"
+            echo "- **Drift Share Threshold:** \`${ML_DRIFT_SHARE}\`"
+            echo "- **Dry-Run Promote:** \`${ML_DRY_RUN_PROMOTE}\`"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          uv run python - <<'PY' >> "$GITHUB_STEP_SUMMARY" || true
+          import os
+          import psycopg
+          from mlflow.tracking import MlflowClient
+
+          tracking_uri = os.environ.get("MLFLOW_TRACKING_URI", "").strip()
+          model_name = os.environ.get("MLFLOW_MODEL_NAME", "arthala-distress-lgbm").strip()
+          if tracking_uri:
+              client = MlflowClient(tracking_uri=tracking_uri)
+              print("### MLflow Model Registry Status")
+              print("| Alias | Version | Holdout PR-AUC | Holdout Brier | Run ID |")
+              print("|---|---|---:|---:|---|")
+              for alias in ("production", "staging", "previous-production"):
+                  try:
+                      mv = client.get_model_version_by_alias(model_name, alias)
+                      run = client.get_run(mv.run_id)
+                      pr_auc = run.data.metrics.get("holdout_pr_auc")
+                      brier = run.data.metrics.get("holdout_brier_score")
+                      pr_str = f"{pr_auc:.4f}" if pr_auc is not None else "-"
+                      brier_str = f"{brier:.4f}" if brier is not None else "-"
+                      print(f"| `@{alias}` | `v{mv.version}` | `{pr_str}` | `{brier_str}` | `{mv.run_id[:8]}` |")
+                  except Exception:
+                      print(f"| `@{alias}` | _none_ | - | - | - |")
+              print("")
+
+          pg_url = (os.environ.get("DATABASE_URL_UNPOOLED") or os.environ.get("DATABASE_URL") or "").strip()
+          if pg_url:
+              query = """
+                  SELECT DISTINCT ON (pipeline_name)
+                      pipeline_name,
+                      status,
+                      rows_processed,
+                      drift_detected,
+                      COALESCE(watermark_value, '-'),
+                      COALESCE(TO_CHAR(finished_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS WIB'), 'running')
+                  FROM pipeline_runs
+                  WHERE pipeline_name IN ('ml_drift_monitor', 'ml_batch_score')
+                  ORDER BY pipeline_name, started_at DESC;
+              """
+              with psycopg.connect(pg_url, prepare_threshold=None) as conn, conn.cursor() as cur:
+                  cur.execute(query)
+                  rows = cur.fetchall()
+              if rows:
+                  print("### Latest MLOps Pipeline Runs (Neon)")
+                  print("| Pipeline | Status | Rows Processed | Drift Detected | Watermark | Finished (WIB) |")
+                  print("|---|---|---:|---|---|---|")
+                  for name, st, proc, drift, wm, fin in rows:
+                      print(f"| `{name}` | `{st}` | {proc} | `{drift}` | `{wm}` | {fin} |")
+          PY
