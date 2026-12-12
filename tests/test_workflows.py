@@ -69,11 +69,15 @@ def test_etl_daily_workflow_schedule_dispatch_and_wap_stages() -> None:
     idx_dbt_run = joined.find("dbt run --target prod")
     idx_dbt_test = joined.find("dbt test --target prod")
     idx_neon_sync = joined.find("python -m pipelines.ingestion.sync_neon")
+    idx_ml_score = joined.find("python -m pipelines.ml.score")
 
     assert idx_bronze != -1
     assert idx_dbt_run > idx_bronze
     assert idx_dbt_test > idx_dbt_run
     assert idx_neon_sync > idx_dbt_test
+    assert idx_ml_score > idx_neon_sync
+    assert "--group ml" in joined
+    assert "--allow-missing-model" in joined
 
 
 def test_ci_workflow_preserves_required_branch_protection_jobs() -> None:
