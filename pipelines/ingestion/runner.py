@@ -169,7 +169,14 @@ class PostgresPipelineRunStore:
             ORDER BY finished_at DESC NULLS LAST, started_at DESC
             LIMIT 1;
         """
-        with psycopg.connect(self._database_url, autocommit=True) as conn, conn.cursor() as cur:
+        with (
+            psycopg.connect(
+                self._database_url,
+                autocommit=True,
+                prepare_threshold=None,
+            ) as conn,
+            conn.cursor() as cur,
+        ):
             cur.execute(query, (pipeline_name,))
             row = cur.fetchone()
             return str(row[0]) if row and row[0] is not None else None
@@ -180,7 +187,14 @@ class PostgresPipelineRunStore:
             VALUES (%s, 'RUNNING')
             RETURNING run_id;
         """
-        with psycopg.connect(self._database_url, autocommit=True) as conn, conn.cursor() as cur:
+        with (
+            psycopg.connect(
+                self._database_url,
+                autocommit=True,
+                prepare_threshold=None,
+            ) as conn,
+            conn.cursor() as cur,
+        ):
             cur.execute(query, (pipeline_name,))
             row = cur.fetchone()
             if row is None:
@@ -195,6 +209,7 @@ class PostgresPipelineRunStore:
         rows_processed: int,
         rows_quarantined: int,
         watermark_value: str | None,
+        drift_detected: bool = False,
     ) -> None:
         query = """
             UPDATE pipeline_runs
@@ -202,13 +217,28 @@ class PostgresPipelineRunStore:
                 rows_processed = %s,
                 rows_quarantined = %s,
                 watermark_value = %s,
+                drift_detected = %s,
                 finished_at = NOW()
             WHERE run_id = %s;
         """
-        with psycopg.connect(self._database_url, autocommit=True) as conn, conn.cursor() as cur:
+        with (
+            psycopg.connect(
+                self._database_url,
+                autocommit=True,
+                prepare_threshold=None,
+            ) as conn,
+            conn.cursor() as cur,
+        ):
             cur.execute(
                 query,
-                (status, rows_processed, rows_quarantined, watermark_value, run_id),
+                (
+                    status,
+                    rows_processed,
+                    rows_quarantined,
+                    watermark_value,
+                    drift_detected,
+                    run_id,
+                ),
             )
 
 
