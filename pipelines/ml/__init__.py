@@ -1,5 +1,14 @@
 """LightGBM training, MLflow registry, bilingual SHAP and Evidently drift monitoring."""
 
+from pipelines.ml.explain import (
+    BILINGUAL_FEATURE_TEMPLATES,
+    BilingualFeatureTemplate,
+    BilingualShapExplainer,
+    DistressExplanation,
+    ShapDriverExplanation,
+    classify_risk_tier,
+    format_feature_value,
+)
 from pipelines.ml.labels import (
     DEFAULT_EARNINGS_COLLAPSE_THRESHOLD,
     DEFAULT_HORIZON_DAYS,
@@ -46,12 +55,16 @@ from pipelines.ml.train import (
 )
 
 __all__ = [
+    "BILINGUAL_FEATURE_TEMPLATES",
     "DEFAULT_EARNINGS_COLLAPSE_THRESHOLD",
     "DEFAULT_HORIZON_DAYS",
     "DEFAULT_RISK_THRESHOLDS",
     "FORBIDDEN_FEATURE_COLUMNS",
     "MODEL_FEATURE_COLUMNS",
     "NEGATIVE_IDX_NOTATIONS",
+    "BilingualFeatureTemplate",
+    "BilingualShapExplainer",
+    "DistressExplanation",
     "DuckDBLabelSourceReader",
     "EvaluationMetrics",
     "FoldEvaluationResult",
@@ -61,6 +74,7 @@ __all__ = [
     "LightGBMHyperparams",
     "LoggedRunResult",
     "S3LabelSourceReader",
+    "ShapDriverExplanation",
     "TimeCVFold",
     "TimeSplitResult",
     "TrainingDatasetSchema",
@@ -73,11 +87,13 @@ __all__ = [
     "build_labeled_training_dataset",
     "build_offline_training_dataset",
     "build_time_based_splits",
+    "classify_risk_tier",
     "compute_classification_metrics",
     "compute_dataset_watermark",
     "compute_scale_pos_weight",
     "configure_mlflow_s3_env",
     "extract_negative_notations",
+    "format_feature_value",
     "generate_time_cv_folds",
     "is_delisting_or_distress_disclosure",
     "log_training_run_to_mlflow",

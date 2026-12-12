@@ -80,6 +80,7 @@ module = [
     "sklearn.*",
     "mlflow.*",
     "joblib.*",
+    "shap.*",
 ]
 ignore_missing_imports = true
 
@@ -139,4 +140,5 @@ ml = [
     "lightgbm>=4.7.0",
     "mlflow>=3.18.1",
     "scikit-learn>=1.10.0",
+    "shap>=0.54.1",
 ]
