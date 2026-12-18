@@ -49,13 +49,13 @@
 ---
 
 ## Phase 3: Production Microservices (FastAPI, Kafka Worker, Telegram & Mayar QRIS)
-- [ ] **3.1 FastAPI Core & Endpoints (`apps/api`):**
-  - [ ] `GET /health` & `GET /metrics` (Prometheus metrics via `prometheus-fastapi-instrumentator`).
-  - [ ] `GET /v1/screener` (filtering, sorting, pagination backed by Neon indexes).
-  - [ ] `GET /v1/tickers/{symbol}` (price series, quarterly financials, ratios, SHAP Top-3 EN/ID).
-  - [ ] `POST /v1/predict/distress` (live on-demand LightGBM + SHAP inference endpoint for production API serving proof).
-  - [ ] `GET /v1/watchlist`, `POST /v1/watchlist`, `DELETE /v1/watchlist/{symbol}` + `GET /v1/dividends/calendar`.
-  - [ ] `GET /v1/status` (pipeline runs, quarantine counts, active MLflow model version, drift status).
+- [x] **3.1 FastAPI Core & Endpoints (`apps/api`):**
+  - [x] `GET /health` & `GET /metrics` (Prometheus metrics via `prometheus-fastapi-instrumentator`).
+  - [x] `GET /v1/screener` (filtering, sorting, pagination backed by Neon indexes).
+  - [x] `GET /v1/tickers/{symbol}` (price series, quarterly financials, ratios, SHAP Top-3 EN/ID).
+  - [x] `POST /v1/predict/distress` (live on-demand LightGBM + SHAP inference endpoint for production API serving proof).
+  - [x] `GET /v1/watchlist`, `POST /v1/watchlist`, `DELETE /v1/watchlist/{symbol}` + `GET /v1/dividends/calendar`.
+  - [x] `GET /v1/status` (pipeline runs, quarantine counts, active MLflow model version, drift status).
 - [ ] **3.2 Mayar.id QRIS Webhook & Subscription State Machine:**
   - [ ] Implement `POST /v1/webhooks/mayar` with signature verification and `external_tx_id` idempotency guard.
   - [ ] Upgrade user `plan_tier` to `PRO` (+30 days), write audit record to `payment_transactions`, and publish `user.subscription.updated` event to Aiven Kafka.
