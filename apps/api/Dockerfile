@@ -8,7 +8,7 @@
 #   docker build -f apps/api/Dockerfile -t arthala-api:local .
 # =============================================================================
 
-FROM ghcr.io/astral-sh/uv:0.13.0 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
 # --- Stage 1: Dependency Builder ---------------------------------------------
 FROM python:3.12-slim-bookworm AS builder
