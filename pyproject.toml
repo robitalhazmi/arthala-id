@@ -83,6 +83,7 @@ module = [
     "shap.*",
     "evidently.*",
     "prometheus_fastapi_instrumentator.*",
+    "aiokafka.*",
 ]
 ignore_missing_imports = true
 
@@ -138,6 +139,7 @@ api = [
     "uvicorn[standard]>=0.34.0",
 ]
 pipelines = [
+    "aiokafka>=0.12.0",
     "boto3>=1.44.9",
     "curl-cffi>=0.17.0",
     "dbt-core>=1.12.7",

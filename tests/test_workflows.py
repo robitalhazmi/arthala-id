@@ -153,3 +153,41 @@ def test_ml_retrain_workflow_triggers_security_and_mlops_stages() -> None:
     assert "--open-github-issue" in joined
     assert "--publish-bundle-s3" in joined
     assert "--upload-bundle-s3" in joined
+
+
+def test_replay_demo_workflow_dispatch_and_aiven_kafka_guardrails() -> None:
+    """Verify one-click workflow_dispatch recruiter demo, Aiven mTLS secrets, and producer CLI."""
+    wf = _load_workflow("replay_demo.yml")
+    assert wf["name"] == "replay-demo"
+    assert wf["permissions"] == {"contents": "read"}
+    assert wf["concurrency"]["cancel-in-progress"] is False
+
+    triggers = _get_triggers(wf)
+    assert "workflow_dispatch" in triggers
+    inputs = triggers["workflow_dispatch"]["inputs"]
+    assert "BBCA" in inputs["tickers"]["default"]
+    assert inputs["source"]["options"] == ["auto", "s3", "fixtures"]
+    assert inputs["inject_demo_anomaly"]["type"] == "boolean"
+
+    job = wf["jobs"]["kafka-replay-demo"]
+    assert job["runs-on"] == "ubuntu-latest"
+    job_env = job["env"]
+    for secret_var in (
+        "KAFKA_BOOTSTRAP_SERVERS",
+        "KAFKA_SSL_CA",
+        "KAFKA_SSL_CERT",
+        "KAFKA_SSL_KEY",
+        "KAFKA_TOPIC_TICKS",
+        "KAFKA_TOPIC_DISCLOSURES",
+        "R2_ENDPOINT_URL",
+        "DATABASE_URL",
+    ):
+        assert secret_var in job_env
+
+    assert job_env["KAFKA_TOPIC_TICKS"] == "idx.ticks.raw"
+    assert job_env["KAFKA_TOPIC_DISCLOSURES"] == "idx.disclosures.raw"
+
+    run_scripts = [str(step.get("run", "")) for step in job["steps"] if "run" in step]
+    joined = "\n".join(run_scripts)
+    assert "python -m pipelines.replay.producer" in joined
+    assert "--inject-demo-anomaly" in joined
