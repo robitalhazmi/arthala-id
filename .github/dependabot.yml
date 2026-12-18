@@ -15,6 +15,13 @@ updates:
     groups:
       dev-tooling:
         dependency-type: "development"
+    ignore:
+      # evidently 0.7.x imports pandas.core.dtypes.common.infer_dtype_from_object
+      # which was removed in pandas 3.0; re-enable once evidently supports pandas 3.
+      - dependency-name: "pandas"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "pandas-stubs"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
