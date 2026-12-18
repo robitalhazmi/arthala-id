@@ -1,0 +1,336 @@
+"""Pydantic v2 contracts for all Arthala ID v1 REST API endpoints."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+from apps.api.app.ml.shap_mapper import ShapDriverExplanation
+
+RiskTier = Literal["SAFE", "WATCH", "HIGH_RISK"]
+
+
+class HealthResponse(BaseModel):
+    """Response payload for ``GET /health``."""
+
+    status: Literal["ok", "degraded"]
+    service: str = "arthala-api"
+    product: str = "Arthala ID"
+    author: str = "Robit Al Hazmi"
+    version: str
+    database: Literal["ok", "unavailable"]
+    ml_model_loaded: bool
+    active_model_version: str
+    model_source: str
+    timestamp_utc: datetime
+
+
+class ScreenerItem(BaseModel):
+    """Single IDX stock row returned by ``GET /v1/screener``."""
+
+    ticker: str
+    company_name: str
+    sector: str | None = None
+    sub_sector: str | None = None
+    listing_board: str | None = None
+    special_notations: list[str] = Field(default_factory=list)
+    as_of_date: date
+    close_price: float | None = None
+    daily_change_pct: float | None = None
+    volume: int | None = None
+    market_cap_idr: float | None = None
+    ttm_eps: float | None = None
+    per_ttm: float | None = None
+    pbv: float | None = None
+    roe_pct: float | None = None
+    der: float | None = None
+    rev_growth_yoy_pct: float | None = None
+    net_inc_growth_yoy_pct: float | None = None
+    dividend_yield_pct: float | None = None
+    altman_z_score: float | None = None
+    beneish_m_score: float | None = None
+    distress_prob: float | None = None
+    risk_tier: RiskTier | None = None
+    model_version: str
+
+
+class ScreenerResponse(BaseModel):
+    """Paginated response payload for ``GET /v1/screener``."""
+
+    items: list[ScreenerItem]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    sectors: list[str] = Field(default_factory=list)
+    as_of_date: date | None = None
+    model_version: str | None = None
+
+
+class TickerProfile(BaseModel):
+    """Core issuer metadata from ``dim_tickers``."""
+
+    ticker: str
+    company_name: str
+    sector: str | None = None
+    sub_sector: str | None = None
+    listing_board: str | None = None
+    special_notations: list[str] = Field(default_factory=list)
+    is_active: bool = True
+    is_banking_sector: bool = False
+
+
+class TickerLatestMetrics(BaseModel):
+    """Latest valuation, forensic ratios, and ML distress score for a single ticker."""
+
+    as_of_date: date | None = None
+    close_price: float | None = None
+    daily_change_pct: float | None = None
+    volume: int | None = None
+    market_cap_idr: float | None = None
+    ttm_eps: float | None = None
+    per_ttm: float | None = None
+    pbv: float | None = None
+    roe_pct: float | None = None
+    der: float | None = None
+    rev_growth_yoy_pct: float | None = None
+    net_inc_growth_yoy_pct: float | None = None
+    dividend_yield_pct: float | None = None
+    altman_z_score: float | None = None
+    beneish_m_score: float | None = None
+    distress_prob: float | None = None
+    risk_tier: RiskTier | None = None
+    model_version: str | None = None
+    updated_at: datetime | None = None
+
+
+class OhlcvPoint(BaseModel):
+    """Single OHLCV candlestick bar for TradingView Lightweight Charts."""
+
+    trade_date: date
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int
+    daily_change_pct: float = 0.0
+
+
+class QuarterlyFinancialItem(BaseModel):
+    """Single quarterly financial statement record from ``fct_quarterly_financials``."""
+
+    fiscal_year: int
+    fiscal_quarter: int
+    revenue_idr: float | None = None
+    net_income_idr: float | None = None
+    operating_cf_idr: float | None = None
+    total_assets_idr: float | None = None
+    total_liabilities_idr: float | None = None
+    total_equity_idr: float | None = None
+    short_term_debt_idr: float | None = None
+    eps: float | None = None
+    filing_date: date | None = None
+
+
+class DividendItem(BaseModel):
+    """Dividend record for ticker deep-dive."""
+
+    id: int
+    fiscal_year: int | None = None
+    dividend_per_share: float
+    currency: str = "IDR"
+    cum_date: date
+    ex_date: date | None = None
+    recording_date: date | None = None
+    payment_date: date | None = None
+    payout_ratio_pct: float | None = None
+    dividend_safety_tier: str | None = None
+
+
+class TickerDetailResponse(BaseModel):
+    """Full response payload for ``GET /v1/tickers/{symbol}``."""
+
+    profile: TickerProfile
+    latest: TickerLatestMetrics | None = None
+    shap_top3_en: list[ShapDriverExplanation] = Field(default_factory=list)
+    shap_top3_id: list[ShapDriverExplanation] = Field(default_factory=list)
+    price_series: list[OhlcvPoint] = Field(default_factory=list)
+    quarterly_financials: list[QuarterlyFinancialItem] = Field(default_factory=list)
+    dividends: list[DividendItem] = Field(default_factory=list)
+
+
+class DistressFeatureInput(BaseModel):
+    """Optional leak-free forensic & fundamental features for ``POST /v1/predict/distress``."""
+
+    is_banking_sector: bool = False
+    annualized_eps: float | None = None
+    per_ttm: float | None = None
+    pbv: float | None = None
+    roe_pct: float | None = None
+    der: float | None = None
+    leverage_assets_ratio: float | None = None
+    equity_to_assets_ratio: float | None = None
+    rev_growth_yoy_pct: float | None = None
+    net_inc_growth_yoy_pct: float | None = None
+    dividend_yield_pct: float | None = None
+    dividend_streak_3y: int | None = Field(default=None, ge=0, le=10)
+    accruals_ratio: float | None = None
+    altman_z_score: float | None = None
+    beneish_m_score: float | None = None
+    short_term_debt_pressure: float | None = None
+    altman_z_sector_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+    roe_sector_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+    der_sector_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+    accruals_sector_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+    beneish_m_sector_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+
+
+class PredictDistressRequest(BaseModel):
+    """Request payload for live ``POST /v1/predict/distress`` inference."""
+
+    ticker: str | None = Field(default=None, max_length=12)
+    features: DistressFeatureInput | None = None
+    top_k: int = Field(default=3, ge=1, le=5)
+
+    @model_validator(mode="after")
+    def _require_ticker_or_features(self) -> PredictDistressRequest:
+        has_ticker = bool(self.ticker and self.ticker.strip())
+        if not has_ticker and self.features is None:
+            raise ValueError("Provide either 'ticker' or 'features' for distress inference")
+        return self
+
+
+class PredictDistressResponse(BaseModel):
+    """Live LightGBM + bilingual SHAP prediction payload."""
+
+    ticker: str | None = None
+    distress_prob: float = Field(ge=0.0, le=1.0)
+    risk_tier: RiskTier
+    base_value: float
+    shap_top3_en: list[ShapDriverExplanation]
+    shap_top3_id: list[ShapDriverExplanation]
+    model_version: str
+    model_source: str
+    inference_ms: float
+    banking_sector_adjusted: bool
+
+
+class WatchlistUpsertRequest(BaseModel):
+    """Request payload for ``POST /v1/watchlist``."""
+
+    ticker: str = Field(min_length=2, max_length=12)
+    alert_on_disclosure: bool = True
+    alert_on_anomaly: bool = True
+    alert_on_dividend: bool = True
+    alert_on_risk_shift: bool = True
+
+
+class WatchlistItem(BaseModel):
+    """Single watched ticker with alert preferences and latest snapshot metrics."""
+
+    ticker: str
+    company_name: str
+    sector: str | None = None
+    alert_on_disclosure: bool
+    alert_on_anomaly: bool
+    alert_on_dividend: bool
+    alert_on_risk_shift: bool
+    created_at: datetime | None = None
+    as_of_date: date | None = None
+    close_price: float | None = None
+    daily_change_pct: float | None = None
+    dividend_yield_pct: float | None = None
+    distress_prob: float | None = None
+    risk_tier: RiskTier | None = None
+
+
+class WatchlistResponse(BaseModel):
+    """Response payload for ``GET /v1/watchlist``."""
+
+    plan_tier: Literal["FREE", "PRO"]
+    is_pro_active: bool
+    pro_expires_at: datetime | None = None
+    watchlist_limit: int | None = None
+    telegram_connected: bool
+    items: list[WatchlistItem]
+
+
+class WatchlistDeleteResponse(BaseModel):
+    """Response payload for ``DELETE /v1/watchlist/{symbol}``."""
+
+    deleted: bool
+    ticker: str
+
+
+class TelegramLinkResponse(BaseModel):
+    """Response payload for ``POST /v1/watchlist/telegram-link``."""
+
+    bot_username: str
+    token: str
+    deep_link_url: str
+    expires_in_seconds: int
+
+
+class DividendCalendarItem(BaseModel):
+    """Single dividend event row returned by ``GET /v1/dividends/calendar``."""
+
+    id: int
+    ticker: str
+    company_name: str
+    sector: str | None = None
+    fiscal_year: int | None = None
+    dividend_per_share: float
+    currency: str = "IDR"
+    cum_date: date
+    ex_date: date | None = None
+    recording_date: date | None = None
+    payment_date: date | None = None
+    payout_ratio_pct: float | None = None
+    dividend_safety_tier: str | None = None
+    close_price: float | None = None
+    dividend_yield_pct: float | None = None
+    risk_tier: RiskTier | None = None
+
+
+class DividendCalendarResponse(BaseModel):
+    """Paginated response payload for ``GET /v1/dividends/calendar``."""
+
+    items: list[DividendCalendarItem]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+class PipelineRunStatusItem(BaseModel):
+    """Latest run telemetry per pipeline name from ``pipeline_runs``."""
+
+    run_id: str
+    pipeline_name: str
+    status: str
+    rows_processed: int = 0
+    rows_quarantined: int = 0
+    watermark_value: str | None = None
+    drift_detected: bool = False
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
+class SystemStatusResponse(BaseModel):
+    """Public live data & MLOps health response for ``GET /v1/status``."""
+
+    overall_status: Literal["healthy", "degraded"]
+    product: str = "Arthala ID"
+    author: str = "Robit Al Hazmi"
+    checked_at_utc: datetime
+    database_ok: bool
+    tickers_tracked: int
+    latest_screener_as_of: date | None = None
+    active_model_version: str
+    model_source: str
+    drift_detected: bool
+    last_drift_check_at: datetime | None = None
+    total_rows_quarantined_recent: int
+    pipelines: list[PipelineRunStatusItem]
