@@ -1,0 +1,181 @@
+# Arthala ID — One-Click 24/7 Historical IDX Kafka Replay Demo
+# Streams real historical IDX OHLCV ticks & disclosures into Aiven Kafka (`idx.ticks.raw`,
+# `idx.disclosures.raw`) on demand so recruiters and users can verify live streaming, anomaly
+# rules, and @ArthalaIDBot Telegram alerts 24/7 (even outside IDX 09:00-16:00 WIB hours).
+# Runs 100% on GitHub Actions (0 MiB RAM impact on the 1 vCPU / 2 GB Coolify VPS).
+name: replay-demo
+
+on:
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: "Comma-separated IDX ticker symbols to stream"
+        required: false
+        type: string
+        default: "BBCA,BBRI,ASII,TLKM,WSKT"
+      speed:
+        description: "Replay rate in events/second (0 = burst)"
+        required: false
+        type: string
+        default: "5"
+      source:
+        description: "Historical replay source ('auto' prefers S3 Lakehouse, falls back to fixtures)"
+        required: false
+        type: choice
+        default: "auto"
+        options:
+          - "auto"
+          - "s3"
+          - "fixtures"
+      max_events:
+        description: "Maximum events to publish per replay pass"
+        required: false
+        type: string
+        default: "60"
+      loops:
+        description: "Number of replay passes (1-5 recommended for live demos)"
+        required: false
+        type: string
+        default: "1"
+      inject_demo_anomaly:
+        description: "Append a demo volume/price spike tick + disclosure to trigger live alerts"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: replay-demo-production
+  cancel-in-progress: false
+
+env:
+  UV_VERSION: "0.13.0"
+  PYTHON_VERSION: "3.12"
+  APP_ENV: "prod"
+
+jobs:
+  kafka-replay-demo:
+    name: kafka-replay-demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      KAFKA_BOOTSTRAP_SERVERS: ${{ secrets.KAFKA_BOOTSTRAP_SERVERS }}
+      KAFKA_SECURITY_PROTOCOL: ${{ secrets.KAFKA_SECURITY_PROTOCOL || 'SSL' }}
+      KAFKA_SSL_CA: ${{ secrets.KAFKA_SSL_CA }}
+      KAFKA_SSL_CERT: ${{ secrets.KAFKA_SSL_CERT }}
+      KAFKA_SSL_KEY: ${{ secrets.KAFKA_SSL_KEY }}
+      KAFKA_TOPIC_TICKS: idx.ticks.raw
+      KAFKA_TOPIC_DISCLOSURES: idx.disclosures.raw
+      R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      R2_REGION: ${{ secrets.R2_REGION }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+      REPLAY_TICKERS: ${{ inputs.tickers || 'BBCA,BBRI,ASII,TLKM,WSKT' }}
+      REPLAY_SPEED: ${{ inputs.speed || '5' }}
+      REPLAY_SOURCE: ${{ inputs.source || 'auto' }}
+      REPLAY_MAX_EVENTS: ${{ inputs.max_events || '60' }}
+      REPLAY_LOOPS: ${{ inputs.loops || '1' }}
+      REPLAY_INJECT_ANOMALY: ${{ inputs.inject_demo_anomaly == true && 'true' || 'false' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up uv + Python ${{ env.PYTHON_VERSION }}
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install pipeline dependencies (frozen lockfile)
+        run: uv sync --frozen --group pipelines
+
+      - name: Validate Aiven Kafka mTLS secrets
+        run: |
+          missing=0
+          for var_name in KAFKA_BOOTSTRAP_SERVERS KAFKA_SSL_CA KAFKA_SSL_CERT KAFKA_SSL_KEY; do
+            if [ -z "${!var_name:-}" ]; then
+              echo "::error::Missing required GitHub Repository Secret: ${var_name}"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Stream historical IDX ticks & disclosures to Aiven Kafka
+        run: |
+          flags=(
+            --env prod
+            --source "${REPLAY_SOURCE}"
+            --tickers "${REPLAY_TICKERS}"
+            --speed "${REPLAY_SPEED}"
+            --loops "${REPLAY_LOOPS}"
+            --max-events "${REPLAY_MAX_EVENTS}"
+          )
+          if [ "${REPLAY_INJECT_ANOMALY}" = "true" ]; then
+            flags+=(--inject-demo-anomaly)
+          fi
+          if [ -z "${DATABASE_URL:-}" ] && [ -z "${DATABASE_URL_UNPOOLED:-}" ]; then
+            flags+=(--skip-db)
+          fi
+          uv run python -m pipelines.replay.producer "${flags[@]}"
+
+      - name: Publish Kafka Replay Demo Summary
+        if: always()
+        run: |
+          {
+            echo "## Arthala ID — Historical IDX Kafka Replay Demo Summary"
+            echo ""
+            echo "- **Tickers:** \`${REPLAY_TICKERS}\`"
+            echo "- **Speed:** \`${REPLAY_SPEED} events/sec\`"
+            echo "- **Source:** \`${REPLAY_SOURCE}\`"
+            echo "- **Max Events / Pass:** \`${REPLAY_MAX_EVENTS}\`"
+            echo "- **Loops:** \`${REPLAY_LOOPS}\`"
+            echo "- **Inject Demo Anomaly:** \`${REPLAY_INJECT_ANOMALY}\`"
+            echo "- **Topics:** \`idx.ticks.raw\`, \`idx.disclosures.raw\`"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ -z "${DATABASE_URL:-}" ] && [ -z "${DATABASE_URL_UNPOOLED:-}" ]; then
+            exit 0
+          fi
+
+          uv run python - <<'PY' >> "$GITHUB_STEP_SUMMARY" || true
+          import os
+          import psycopg
+
+          pg_url = (
+              os.environ.get("DATABASE_URL_UNPOOLED") or os.environ.get("DATABASE_URL") or ""
+          ).strip()
+          if pg_url:
+              query = """
+                  SELECT
+                      status,
+                      rows_processed,
+                      COALESCE(watermark_value, '-'),
+                      COALESCE(
+                          TO_CHAR(finished_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS WIB'),
+                          'running'
+                      )
+                  FROM pipeline_runs
+                  WHERE pipeline_name = 'kafka_replay_producer'
+                  ORDER BY started_at DESC
+                  LIMIT 1;
+              """
+              with psycopg.connect(pg_url, prepare_threshold=None) as conn, conn.cursor() as cur:
+                  cur.execute(query)
+                  row = cur.fetchone()
+              if row:
+                  st, proc, wm, fin = row
+                  print("| Pipeline | Status | Events Published | Heartbeat Watermark | Finished (WIB) |")
+                  print("|---|---|---:|---|---|")
+                  print(f"| `kafka_replay_producer` | `{st}` | {proc} | `{wm}` | {fin} |")
+          PY

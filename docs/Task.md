@@ -59,9 +59,9 @@
 - [ ] **3.2 Mayar.id QRIS Webhook & Subscription State Machine:**
   - [ ] Implement `POST /v1/webhooks/mayar` with signature verification and `external_tx_id` idempotency guard.
   - [ ] Upgrade user `plan_tier` to `PRO` (+30 days), write audit record to `payment_transactions`, and publish `user.subscription.updated` event to Aiven Kafka.
-- [ ] **3.3 24/7 Historical IDX Kafka Replay Producer (`pipelines/replay`):**
-  - [ ] Build CLI producer that streams real historical IDX OHLCV ticks and disclosure payloads into Aiven Kafka (`idx.ticks.raw`, `idx.disclosures.raw`) at configurable speed.
-  - [ ] Add `.github/workflows/replay_demo.yml` for one-click recruiter demo execution.
+- [x] **3.3 24/7 Historical IDX Kafka Replay Producer (`pipelines/replay`):**
+  - [x] Build CLI producer that streams real historical IDX OHLCV ticks and disclosure payloads into Aiven Kafka (`idx.ticks.raw`, `idx.disclosures.raw`) at configurable speed.
+  - [x] Add `.github/workflows/replay_demo.yml` for one-click recruiter demo execution.
 - [ ] **3.4 Async Kafka Consumer & `@ArthalaIDBot` (`apps/worker`):**
   - [ ] Implement `/start <link_token>`, `/status`, `/watchlist`, `/score <TICKER>` Telegram commands.
   - [ ] Build `aiokafka` consumer evaluating streaming volume/price spikes and disclosure events against user watchlists, enforcing Free vs. Pro dispatch rules, and sending formatted Telegram alerts.
