@@ -1,1 +1,1 @@
-"""FastAPI application package (implemented in Phase 3.1)."""
+"""Arthala ID FastAPI microservice package (REST API, live LightGBM + SHAP inference, telemetry)."""
