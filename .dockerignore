@@ -1,0 +1,68 @@
+# =============================================================================
+# Arthala ID — by Robit Al Hazmi
+# Docker build context exclusions (keeps layers small and prevents secret leaks)
+# =============================================================================
+
+# Version control & editor/agent metadata
+.git
+.github
+.agents
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+
+# Local secrets & environment files (NEVER enter a Docker build context)
+.env
+.env.*
+*.pem
+*.key
+*.crt
+*.p12
+kafka-ssl/
+secrets/
+.neon
+
+# Python virtualenvs & tooling caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Frontend, Node, docs, infra & offline data pipelines (not needed in API/Worker images)
+apps/web/
+node_modules/
+package.json
+package-lock.json
+neon.ts
+skills-lock.json
+docs/
+infra/
+pipelines/
+tests/
+apps/api/tests/
+apps/worker/tests/
+README.md
+AGENTS.md
+Justfile
+.pre-commit-config.yaml
+.editorconfig
+
+# Local lakehouse, DuckDB, MLflow & Evidently artifacts
+data/
+*.parquet
+*.duckdb
+*.duckdb.wal
+mlruns/
+mlartifacts/
+*.joblib
+*.pkl
+evidently_reports/

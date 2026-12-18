@@ -46,3 +46,31 @@ updates:
       # AGENTS.md §2.3 pins local sandbox to Postgres 16
       - dependency-name: "postgres"
         update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: "docker"
+    directory: "/apps/api"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Asia/Jakarta"
+    commit-message:
+      prefix: "build(deps)"
+    ignore:
+      # pyproject.toml pins requires-python = ">=3.12,<3.13"
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: "docker"
+    directory: "/apps/worker"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Asia/Jakarta"
+    commit-message:
+      prefix: "build(deps)"
+    ignore:
+      # pyproject.toml pins requires-python = ">=3.12,<3.13"
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

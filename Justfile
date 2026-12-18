@@ -105,6 +105,12 @@ compose-check:
     {{ compose_local }} config -q
     @if [ -f {{ compose_prod }} ]; then docker compose -f {{ compose_prod }} config -q; fi
 
+# Build multi-stage slim Python 3.12 production images locally (Task 3.5)
+[group('quality')]
+docker-build:
+    docker build -f apps/api/Dockerfile -t arthala-api:local .
+    docker build -f apps/worker/Dockerfile -t arthala-worker:local .
+
 # Run every Python + dbt + compose gate enforced by CI
 [group('quality')]
 check:
