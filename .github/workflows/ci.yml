@@ -157,7 +157,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build arthala-api image (450m VPS target)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/api/Dockerfile
@@ -180,7 +180,7 @@ jobs:
           "
 
       - name: Build arthala-worker image (250m VPS target)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/worker/Dockerfile
