@@ -62,9 +62,9 @@
 - [x] **3.3 24/7 Historical IDX Kafka Replay Producer (`pipelines/replay`):**
   - [x] Build CLI producer that streams real historical IDX OHLCV ticks and disclosure payloads into Aiven Kafka (`idx.ticks.raw`, `idx.disclosures.raw`) at configurable speed.
   - [x] Add `.github/workflows/replay_demo.yml` for one-click recruiter demo execution.
-- [ ] **3.4 Async Kafka Consumer & `@ArthalaIDBot` (`apps/worker`):**
-  - [ ] Implement `/start <link_token>`, `/status`, `/watchlist`, `/score <TICKER>` Telegram commands.
-  - [ ] Build `aiokafka` consumer evaluating streaming volume/price spikes and disclosure events against user watchlists, enforcing Free vs. Pro dispatch rules, and sending formatted Telegram alerts.
+- [x] **3.4 Async Kafka Consumer & `@ArthalaIDBot` (`apps/worker`):**
+  - [x] Implement `/start <link_token>`, `/status`, `/watchlist`, `/score <TICKER>` Telegram commands.
+  - [x] Build `aiokafka` consumer evaluating streaming volume/price spikes and disclosure events against user watchlists, enforcing Free vs. Pro dispatch rules, and sending formatted Telegram alerts.
 - [ ] **3.5 Containerization & Tests:** Write multi-stage slim Python 3.12 Dockerfiles for `apps/api` and `apps/worker` plus `pytest` unit & integration tests (mocked Kafka, mocked Mayar webhook, FastAPI `TestClient`).
 
 ---

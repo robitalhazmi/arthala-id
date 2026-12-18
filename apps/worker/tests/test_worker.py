@@ -1,0 +1,534 @@
+"""Offline unit & integration tests for async Kafka consumer & @ArthalaIDBot (Task 3.4)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import ssl
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
+
+from apps.worker.worker.anomaly_rules import AlertRuleEngine
+from apps.worker.worker.config import WorkerSettings
+from apps.worker.worker.kafka_consumer import (
+    IncomingKafkaRecord,
+    WorkerEventProcessor,
+    build_kafka_ssl_context,
+)
+from apps.worker.worker.telegram_bot import TelegramCommandService
+
+PRO_USER_ID = "aaaa1111-1111-1111-1111-111111111111"
+FREE_USER_ID = "bbbb2222-2222-2222-2222-222222222222"
+EXPIRED_PRO_USER_ID = "cccc3333-3333-3333-3333-333333333333"
+MUTED_PRO_USER_ID = "dddd4444-4444-4444-4444-444444444444"
+
+
+class _FakeAlertSender:
+    """Captures outgoing Telegram messages without hitting Telegram Bot API."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[int, str]] = []
+
+    async def send_message(self, chat_id: int, text: str) -> None:
+        self.sent.append((chat_id, text))
+
+
+class _FakeAuditPublisher:
+    """Captures ``alerts.dispatch`` audit envelopes published by the worker."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, dict[str, Any]]] = []
+
+    async def publish_alert(self, *, key: bytes, value: bytes) -> None:
+        self.events.append((key.decode("utf-8"), json.loads(value.decode("utf-8"))))
+
+
+class _FakeWorkerRepository:
+    """In-memory async ``WorkerRepositoryProtocol`` for deterministic worker tests."""
+
+    def __init__(self) -> None:
+        now = datetime.now(tz=UTC)
+        self.users: dict[str, dict[str, Any]] = {
+            PRO_USER_ID: {
+                "id": PRO_USER_ID,
+                "email": "pro@arthala.id",
+                "full_name": "Pro Investor",
+                "preferred_lang": "id",
+                "telegram_chat_id": 1001,
+                "telegram_link_token": "tok-fresh-pro",
+                "token_updated_at": now,
+                "plan_tier": "PRO",
+                "pro_expires_at": now + timedelta(days=30),
+            },
+            FREE_USER_ID: {
+                "id": FREE_USER_ID,
+                "email": "free@arthala.id",
+                "full_name": "Free Investor",
+                "preferred_lang": "en",
+                "telegram_chat_id": 2002,
+                "telegram_link_token": "tok-expired-free",
+                "token_updated_at": now - timedelta(minutes=25),
+                "plan_tier": "FREE",
+                "pro_expires_at": None,
+            },
+            EXPIRED_PRO_USER_ID: {
+                "id": EXPIRED_PRO_USER_ID,
+                "email": "expired@arthala.id",
+                "full_name": "Expired Pro",
+                "preferred_lang": "en",
+                "telegram_chat_id": 3003,
+                "telegram_link_token": None,
+                "token_updated_at": now,
+                "plan_tier": "PRO",
+                "pro_expires_at": now - timedelta(days=2),
+            },
+            MUTED_PRO_USER_ID: {
+                "id": MUTED_PRO_USER_ID,
+                "email": "muted@arthala.id",
+                "full_name": "Muted Pro",
+                "preferred_lang": "en",
+                "telegram_chat_id": 4004,
+                "telegram_link_token": None,
+                "token_updated_at": now,
+                "plan_tier": "PRO",
+                "pro_expires_at": now + timedelta(days=20),
+            },
+        }
+        self.tickers: dict[str, dict[str, Any]] = {
+            "BBCA": {
+                "ticker": "BBCA",
+                "company_name": "PT Bank Central Asia Tbk",
+                "sector": "Financials",
+                "listing_board": "Main",
+                "special_notations": [],
+                "as_of_date": date(2026, 11, 28),
+                "close_price": 10250.0,
+                "daily_change_pct": 1.25,
+                "per_ttm": 23.8,
+                "pbv": 4.9,
+                "roe_pct": 21.5,
+                "dividend_yield_pct": 2.95,
+                "altman_z_score": 7.25,
+                "beneish_m_score": -2.75,
+                "distress_prob": 0.041,
+                "risk_tier": "SAFE",
+                "shap_top3_en": [
+                    {"feature": "altman_z_score", "reason": "Strong Altman Z-Score (7.25)"}
+                ],
+                "shap_top3_id": [
+                    {"feature": "altman_z_score", "reason": "Skor Altman Z kuat (7.25)"}
+                ],
+                "model_version": "arthala-distress-lgbm-v3",
+            },
+            "WSKT": {
+                "ticker": "WSKT",
+                "company_name": "PT Waskita Karya (Persero) Tbk",
+                "sector": "Infrastructures",
+                "listing_board": "Watchlist",
+                "special_notations": ["E", "L", "X"],
+                "as_of_date": date(2026, 11, 28),
+                "close_price": 202.0,
+                "daily_change_pct": -4.72,
+                "per_ttm": -1.5,
+                "pbv": -0.85,
+                "roe_pct": -42.5,
+                "dividend_yield_pct": 0.0,
+                "altman_z_score": 1.12,
+                "beneish_m_score": -0.92,
+                "distress_prob": 0.892,
+                "risk_tier": "HIGH_RISK",
+                "shap_top3_en": [
+                    {"feature": "altman_z_score", "reason": "Weak Altman Z-Score (1.12)"},
+                    {"feature": "accruals_ratio", "reason": "High accruals ratio (0.18)"},
+                    {"feature": "short_term_debt_pressure", "reason": "Severe ST debt (14.5x)"},
+                ],
+                "shap_top3_id": [
+                    {"feature": "altman_z_score", "reason": "Skor Altman Z rendah (1.12)"},
+                    {"feature": "accruals_ratio", "reason": "Rasio akrual tinggi (0.18)"},
+                    {
+                        "feature": "short_term_debt_pressure",
+                        "reason": "Tekanan utang jangka pendek berat (14.5x)",
+                    },
+                ],
+                "model_version": "arthala-distress-lgbm-v3",
+            },
+        }
+        self.watchlists: list[dict[str, Any]] = [
+            {
+                "user_id": PRO_USER_ID,
+                "ticker": "BBCA",
+                "alert_on_disclosure": True,
+                "alert_on_anomaly": True,
+                "alert_on_dividend": True,
+                "alert_on_risk_shift": True,
+            },
+            {
+                "user_id": PRO_USER_ID,
+                "ticker": "WSKT",
+                "alert_on_disclosure": True,
+                "alert_on_anomaly": True,
+                "alert_on_dividend": True,
+                "alert_on_risk_shift": True,
+            },
+            {
+                "user_id": FREE_USER_ID,
+                "ticker": "BBCA",
+                "alert_on_disclosure": True,
+                "alert_on_anomaly": True,
+                "alert_on_dividend": True,
+                "alert_on_risk_shift": True,
+            },
+            {
+                "user_id": EXPIRED_PRO_USER_ID,
+                "ticker": "BBCA",
+                "alert_on_disclosure": True,
+                "alert_on_anomaly": True,
+                "alert_on_dividend": True,
+                "alert_on_risk_shift": True,
+            },
+            {
+                "user_id": MUTED_PRO_USER_ID,
+                "ticker": "BBCA",
+                "alert_on_disclosure": True,
+                "alert_on_anomaly": False,
+                "alert_on_dividend": True,
+                "alert_on_risk_shift": True,
+            },
+        ]
+
+    async def open(self) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
+
+    async def claim_telegram_link_token(
+        self,
+        *,
+        token: str,
+        telegram_chat_id: int,
+        ttl_seconds: int,
+    ) -> dict[str, Any] | None:
+        now = datetime.now(tz=UTC)
+        for user in self.users.values():
+            if user.get("telegram_link_token") == token:
+                updated_at: datetime = user["token_updated_at"]
+                if (now - updated_at).total_seconds() > ttl_seconds:
+                    return None
+                user["telegram_chat_id"] = telegram_chat_id
+                user["telegram_link_token"] = None
+                return dict(user)
+        return None
+
+    async def get_user_by_chat_id(self, telegram_chat_id: int) -> dict[str, Any] | None:
+        for user in self.users.values():
+            if user.get("telegram_chat_id") == telegram_chat_id:
+                return dict(user)
+        return None
+
+    async def get_user_by_id(self, user_id: str) -> dict[str, Any] | None:
+        user = self.users.get(user_id)
+        return dict(user) if user is not None else None
+
+    async def get_user_watchlist(self, user_id: str) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for wl in self.watchlists:
+            if wl["user_id"] == user_id:
+                t_info = self.tickers[wl["ticker"]]
+                rows.append({**wl, **t_info})
+        return rows
+
+    async def get_ticker_score(self, ticker: str) -> dict[str, Any] | None:
+        row = self.tickers.get(ticker)
+        return dict(row) if row is not None else None
+
+    async def get_watchers_for_ticker(self, ticker: str) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for wl in self.watchlists:
+            if wl["ticker"] != ticker:
+                continue
+            user = self.users[wl["user_id"]]
+            if user.get("telegram_chat_id") is None:
+                continue
+            rows.append(
+                {
+                    "user_id": user["id"],
+                    "email": user["email"],
+                    "preferred_lang": user["preferred_lang"],
+                    "telegram_chat_id": user["telegram_chat_id"],
+                    "plan_tier": user["plan_tier"],
+                    "pro_expires_at": user["pro_expires_at"],
+                    **wl,
+                }
+            )
+        return rows
+
+    async def get_system_status_summary(self) -> dict[str, Any]:
+        return {
+            "tickers_tracked": len(self.tickers),
+            "latest_as_of_date": date(2026, 11, 28),
+            "active_model_version": "arthala-distress-lgbm-v3",
+            "drift_detected": False,
+            "last_drift_check_at": datetime(2026, 11, 28, 20, 0, tzinfo=UTC),
+        }
+
+
+def test_telegram_commands_linking_ttl_single_use_and_freemium_score() -> None:
+    """Verify /start <token> single-use + 15m TTL, /status, /watchlist, and /score tier rules."""
+    settings = WorkerSettings(TELEGRAM_LINK_TOKEN_TTL_SECONDS=900)
+    repo = _FakeWorkerRepository()
+    cmds = TelegramCommandService(settings=settings, repo=repo)
+
+    async def _run() -> None:
+        # 1. /start without args -> help menu
+        help_txt = await cmds.handle_start(chat_id=9999, args=[])
+        assert "@ArthalaIDBot" in help_txt
+        assert "/score <TICKER>" in help_txt
+
+        # 2. /start with expired (>15 min) token -> rejected
+        exp_txt = await cmds.handle_start(chat_id=9999, args=["tok-expired-free"])
+        assert "Invalid, expired" in exp_txt
+
+        # 3. /start with valid fresh token -> linked in Bahasa Indonesia + single-use consumed
+        ok_txt = await cmds.handle_start(chat_id=5555, args=["tok-fresh-pro"])
+        assert "berhasil ditautkan" in ok_txt
+        assert "PRO" in ok_txt
+        assert repo.users[PRO_USER_ID]["telegram_chat_id"] == 5555
+        assert repo.users[PRO_USER_ID]["telegram_link_token"] is None
+
+        # Reusing the exact same token MUST fail
+        reuse_txt = await cmds.handle_start(chat_id=6666, args=["tok-fresh-pro"])
+        assert "Invalid, expired" in reuse_txt
+
+        # 4. /status for linked PRO user (ID) and unlinked chat (EN)
+        st_pro = await cmds.handle_status(chat_id=5555)
+        assert "pro@arthala.id" in st_pro
+        assert "arthala-distress-lgbm-v3" in st_pro
+        assert "STABIL" in st_pro
+
+        st_unlinked = await cmds.handle_status(chat_id=9999)
+        assert "Not linked" in st_unlinked
+
+        # 5. /watchlist for unlinked vs linked PRO user
+        wl_unlinked = await cmds.handle_watchlist(chat_id=9999)
+        assert "not linked" in wl_unlinked.lower()
+
+        wl_pro = await cmds.handle_watchlist(chat_id=5555)
+        assert "BBCA" in wl_pro
+        assert "WSKT" in wl_pro
+        assert "PRO" in wl_pro
+
+        # 6. /score enforces FREE (badge only) vs PRO (exact prob + Top-3 SHAP in user lang)
+        score_free = await cmds.handle_score(chat_id=2002, args=["wskt.jk"])
+        assert "WSKT" in score_free
+        assert "[HIGH_RISK]" in score_free
+        assert "Upgrade to Arthala ID Pro" in score_free
+        assert "89.2%" not in score_free
+
+        score_pro = await cmds.handle_score(chat_id=5555, args=["WSKT"])
+        assert "WSKT" in score_pro
+        assert "89.2%" in score_pro
+        assert "Top-3 Faktor SHAP" in score_pro
+        assert "Skor Altman Z rendah" in score_pro
+
+        # Usage & unknown ticker edge cases
+        assert "Usage:" in await cmds.handle_score(chat_id=5555, args=[])
+        assert "tidak ditemukan" in await cmds.handle_score(chat_id=5555, args=["NOPE"])
+
+    asyncio.run(_run())
+
+
+def test_kafka_consumer_anomaly_disclosure_free_vs_pro_and_subscription_events() -> None:
+    """Verify Kafka tick/disclosure routing, FREE EOD deferral vs PRO push, dedup, & sub events."""
+    settings = WorkerSettings(
+        WORKER_ANOMALY_PRICE_SPIKE_PCT=5.0,
+        WORKER_ANOMALY_VOLUME_SPIKE_RATIO=2.5,
+        WORKER_ALERT_DEDUP_TTL_SECONDS=3600,
+    )
+    repo = _FakeWorkerRepository()
+    rules = AlertRuleEngine(
+        price_spike_pct=settings.anomaly_price_spike_pct,
+        volume_spike_ratio=settings.anomaly_volume_spike_ratio,
+        dedup_ttl_seconds=settings.alert_dedup_ttl_seconds,
+    )
+    sender = _FakeAlertSender()
+    audit = _FakeAuditPublisher()
+    processor = WorkerEventProcessor(
+        settings=settings,
+        repo=repo,
+        rule_engine=rules,
+        sender=sender,
+        audit_publisher=audit,
+    )
+
+    async def _run() -> None:
+        # 1. Normal tick (below thresholds) -> no alert dispatched
+        calm_tick = IncomingKafkaRecord(
+            topic="idx.ticks.raw",
+            key=b"BBCA",
+            value=json.dumps(
+                {
+                    "ticker": "BBCA",
+                    "trade_date": "2026-11-28",
+                    "close_price": 10250.0,
+                    "daily_change_pct": 0.9,
+                    "volume": 55_000_000,
+                    "volume_ratio": 1.1,
+                    "is_anomaly_candidate": False,
+                }
+            ).encode("utf-8"),
+        )
+        calm_res = await processor.process_record(calm_tick)
+        assert calm_res.status == "no_alert"
+        assert len(sender.sent) == 0
+
+        # 2. Spike tick on BBCA (+6.8%, 4.2x vol):
+        #    - PRO (chat 1001, ID) -> SEND_REALTIME
+        #    - FREE (chat 2002) & Expired PRO (chat 3003) -> DEFER_EOD_FREE (2 deferred)
+        #    - Muted PRO (chat 4004, alert_on_anomaly=False) -> SKIP_PREFERENCE (1 skipped)
+        spike_tick = IncomingKafkaRecord(
+            topic="idx.ticks.raw",
+            key=b"BBCA",
+            value=json.dumps(
+                {
+                    "ticker": "bbca.jk",
+                    "trade_date": "2026-11-28",
+                    "open_price": 10200.0,
+                    "high_price": 10950.0,
+                    "low_price": 10150.0,
+                    "close_price": 10900.0,
+                    "daily_change_pct": 6.8,
+                    "volume": 210_000_000,
+                    "volume_ratio": 4.2,
+                    "is_anomaly_candidate": True,
+                }
+            ).encode("utf-8"),
+        )
+        spike_res = await processor.process_record(spike_tick)
+        assert spike_res.status == "processed"
+        assert spike_res.realtime_sent == 1
+        assert spike_res.deferred_free == 2
+        assert spike_res.skipped == 1
+        assert len(sender.sent) == 1
+        assert sender.sent[0][0] == 1001
+        assert "Anomali lonjakan" in sender.sent[0][1]
+        assert len(audit.events) == 1
+        assert audit.events[0][0] == "BBCA"
+
+        # 3. Duplicate spike tick within TTL cooldown -> SKIP_DUPLICATE (zero extra messages!)
+        dup_res = await processor.process_record(spike_tick)
+        assert dup_res.realtime_sent == 0
+        assert dup_res.deferred_free == 0
+        assert dup_res.skipped == 4
+        assert len(sender.sent) == 1
+
+        # 4. Critical PKPU disclosure on WSKT -> instant PRO alert (chat 1001)
+        disc_rec = IncomingKafkaRecord(
+            topic="idx.disclosures.raw",
+            key=b"WSKT",
+            value=json.dumps(
+                {
+                    "disclosure_id": "IDX-20261128-WSKT",
+                    "ticker": "WSKT",
+                    "published_at": "2026-11-28T17:15:00+07:00",
+                    "title": "Informasi Permohonan PKPU dan Restrukturisasi Utang WSKT",
+                    "category": "SPECIAL_MONITORING",
+                    "attachment_url": "https://www.idx.co.id/StaticData/News/IDX-WSKT.pdf",
+                    "filing_hash": "hash-wskt-pkpu-01",
+                }
+            ).encode("utf-8"),
+        )
+        disc_res = await processor.process_record(disc_rec)
+        assert disc_res.status == "processed"
+        assert disc_res.realtime_sent == 1
+        assert "[CRITICAL]" in sender.sent[-1][1]
+        assert "PKPU" in sender.sent[-1][1]
+
+        # 5. Flush daily EOD digests -> FREE (2002) and Expired PRO (3003) receive 1 summary each
+        digests_sent = await processor.flush_free_eod_digests()
+        assert digests_sent == 2
+        digest_chats = {chat for chat, txt in sender.sent[-2:] if "EOD Summary" in txt}
+        assert digest_chats == {2002, 3003}
+
+        # 6. user.subscription.updated event -> sends Pro welcome confirmation
+        sub_rec = IncomingKafkaRecord(
+            topic="user.subscription.updated",
+            key=PRO_USER_ID.encode("utf-8"),
+            value=json.dumps(
+                {
+                    "user_id": PRO_USER_ID,
+                    "plan_tier": "PRO",
+                    "pro_expires_at": "2027-01-18T00:00:00+00:00",
+                    "external_tx_id": "mayar-tx-001",
+                }
+            ).encode("utf-8"),
+        )
+        sub_res = await processor.process_record(sub_rec)
+        assert sub_res.status == "processed"
+        assert sub_res.realtime_sent == 1
+        assert "Arthala ID Pro Aktif!" in sender.sent[-1][1]
+
+        # 7. Malformed JSON does not crash worker
+        bad_rec = IncomingKafkaRecord(topic="idx.ticks.raw", key=b"BBCA", value=b"{not-json")
+        bad_res = await processor.process_record(bad_rec)
+        assert bad_res.status == "invalid"
+
+    asyncio.run(_run())
+
+
+def test_worker_mtls_ssl_context_and_250m_ram_dependency_isolation() -> None:
+    """Verify mTLS SSL loader and ensure ``apps/worker`` imports zero heavy ML/data packages."""
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+    now = datetime.now(tz=UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=1))
+        .not_valid_after(now + timedelta(days=1))
+        .sign(key, hashes.SHA256())
+    )
+    cert_pem = cert.public_bytes(serialization.Encoding.PEM).decode("utf-8")
+    key_pem = key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.TraditionalOpenSSL,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("utf-8")
+    ctx = build_kafka_ssl_context(ca_source=cert_pem, cert_source=cert_pem, key_source=key_pem)
+    assert isinstance(ctx, ssl.SSLContext)
+    assert ctx.verify_mode == ssl.CERT_REQUIRED
+
+    # AGENTS.md §2.1: keep arthala-worker strictly inside 250m RAM (no ML/pandas/pyarrow/API).
+    worker_root = Path(__file__).resolve().parents[1] / "worker"
+    forbidden = (
+        "pipelines.",
+        "apps.api",
+        "pandas",
+        "numpy",
+        "lightgbm",
+        "shap",
+        "pyarrow",
+        "boto3",
+        "mlflow",
+        "evidently",
+        "duckdb",
+        "playwright",
+        "fastapi",
+    )
+    for py_file in worker_root.rglob("*.py"):
+        for line in py_file.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if stripped.startswith(("import ", "from ")):
+                for banned in forbidden:
+                    assert banned not in stripped, (
+                        f"250m VPS RAM guardrail violation: {py_file.name} imports '{banned}'"
+                    )
