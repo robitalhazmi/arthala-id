@@ -1,1 +1,1 @@
-"""Worker application package (implemented in Phase 3.4)."""
+"""Arthala ID async Kafka alert consumer & ``@ArthalaIDBot`` Telegram worker package."""
