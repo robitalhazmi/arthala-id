@@ -186,7 +186,7 @@ jobs:
 
       - name: Upload Evidently drift report workflow artifact
         if: ${{ always() && hashFiles('artifacts/drift/drift_report.html') != '' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: evidently-drift-report-${{ github.run_id }}
           path: artifacts/drift/
