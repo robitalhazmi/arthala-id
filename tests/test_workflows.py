@@ -81,10 +81,24 @@ def test_etl_daily_workflow_schedule_dispatch_and_wap_stages() -> None:
 
 
 def test_ci_workflow_preserves_required_branch_protection_jobs() -> None:
-    """Ensure required `main` branch protection jobs stay intact in `ci.yml`."""
+    """Ensure required `main` branch protection jobs and Docker build checks stay intact."""
     wf = _load_workflow("ci.yml")
-    expected_jobs = {"python-ci", "dbt-ci", "web-ci", "compose-validate", "gitleaks"}
+    expected_jobs = {
+        "python-ci",
+        "dbt-ci",
+        "web-ci",
+        "compose-validate",
+        "docker-build",
+        "gitleaks",
+    }
     assert expected_jobs.issubset(set(wf["jobs"].keys()))
+
+    docker_steps = wf["jobs"]["docker-build"]["steps"]
+    docker_files = {
+        str(step.get("with", {}).get("file", "")) for step in docker_steps if isinstance(step, dict)
+    }
+    assert "apps/api/Dockerfile" in docker_files
+    assert "apps/worker/Dockerfile" in docker_files
 
 
 def test_ml_retrain_workflow_triggers_security_and_mlops_stages() -> None:

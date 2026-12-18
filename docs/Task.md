@@ -65,7 +65,7 @@
 - [x] **3.4 Async Kafka Consumer & `@ArthalaIDBot` (`apps/worker`):**
   - [x] Implement `/start <link_token>`, `/status`, `/watchlist`, `/score <TICKER>` Telegram commands.
   - [x] Build `aiokafka` consumer evaluating streaming volume/price spikes and disclosure events against user watchlists, enforcing Free vs. Pro dispatch rules, and sending formatted Telegram alerts.
-- [ ] **3.5 Containerization & Tests:** Write multi-stage slim Python 3.12 Dockerfiles for `apps/api` and `apps/worker` plus `pytest` unit & integration tests (mocked Kafka, mocked Mayar webhook, FastAPI `TestClient`).
+- [x] **3.5 Containerization & Tests:** Write multi-stage slim Python 3.12 Dockerfiles for `apps/api` and `apps/worker` plus `pytest` unit & integration tests (mocked Kafka, FastAPI `TestClient`, container smoke checks in CI; mocked Mayar webhook test deferred alongside **3.2** pending Mayar.id KYC approval).
 
 ---
 

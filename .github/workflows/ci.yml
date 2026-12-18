@@ -146,6 +146,62 @@ jobs:
             exit 1
           fi
 
+  docker-build:
+    name: docker-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build arthala-api image (450m VPS target)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          load: true
+          push: false
+          tags: arthala-api:ci
+          cache-from: type=gha,scope=arthala-api
+          cache-to: type=gha,mode=max,scope=arthala-api
+
+      - name: Smoke-test arthala-api image (non-root + isolated LightGBM/SHAP runtime)
+        run: |
+          docker run --rm arthala-api:ci python -c "
+          import importlib.util, os
+          assert os.getuid() == 10001, f'Expected non-root UID 10001, got {os.getuid()}'
+          import lightgbm, shap
+          from apps.api.app.main import create_app
+          for forbidden in ('mlflow', 'evidently', 'duckdb', 'playwright', 'apps.worker'):
+              assert importlib.util.find_spec(forbidden) is None, f'Unexpected module in api image: {forbidden}'
+          print('arthala-api container smoke test OK')
+          "
+
+      - name: Build arthala-worker image (250m VPS target)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/worker/Dockerfile
+          load: true
+          push: false
+          tags: arthala-worker:ci
+          cache-from: type=gha,scope=arthala-worker
+          cache-to: type=gha,mode=max,scope=arthala-worker
+
+      - name: Smoke-test arthala-worker image (non-root + lean zero-ML runtime)
+        run: |
+          docker run --rm arthala-worker:ci python -c "
+          import importlib.util, os
+          assert os.getuid() == 10001, f'Expected non-root UID 10001, got {os.getuid()}'
+          import aiokafka, telegram
+          from apps.worker.worker.main import run_worker
+          for forbidden in ('pandas', 'numpy', 'lightgbm', 'shap', 'pyarrow', 'boto3', 'fastapi', 'apps.api'):
+              assert importlib.util.find_spec(forbidden) is None, f'Unexpected module in worker image: {forbidden}'
+          print('arthala-worker container smoke test OK')
+          "
+
   gitleaks:
     name: gitleaks
     runs-on: ubuntu-latest
