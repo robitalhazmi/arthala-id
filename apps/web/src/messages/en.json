@@ -1,0 +1,138 @@
+{
+  "brand": {
+    "name": "Arthala ID",
+    "attribution": "by Robit Al Hazmi",
+    "fullTitle": "Arthala ID — IDX Fundamental, Dividend & MLOps Intelligence",
+    "tagline": "Institutional-grade IDX stock screening, forensic distress ML scoring with bilingual SHAP explainability, and real-time Kafka Telegram alerts.",
+    "badge": "IDX Intelligence Platform"
+  },
+  "nav": {
+    "screener": "Screener",
+    "watchlist": "Watchlist & Dividends",
+    "status": "System Status",
+    "telegramBot": "@ArthalaIDBot",
+    "github": "GitHub",
+    "openMenu": "Open navigation menu",
+    "closeMenu": "Close navigation menu",
+    "languageLabel": "Switch language"
+  },
+  "common": {
+    "loading": "Loading...",
+    "retry": "Retry",
+    "live": "API Connected",
+    "offline": "API Offline (Local Preview)",
+    "comingSoon": "Ready in Next Milestone",
+    "viewTicker": "Inspect Ticker",
+    "openBot": "Open @ArthalaIDBot",
+    "apiEndpoint": "API Endpoint",
+    "modelVersion": "Active ML Model",
+    "tickersTracked": "IDX Issuers Tracked",
+    "quarantineRows": "Quarantined Rows",
+    "driftStatus": "Model Drift",
+    "driftClean": "Stable",
+    "driftDetected": "Drift Detected",
+    "riskTiers": {
+      "SAFE": "Safe",
+      "WATCH": "Watch",
+      "HIGH_RISK": "High Risk"
+    }
+  },
+  "home": {
+    "eyebrow": "Indonesia Stock Exchange (IDX) • Medallion Lakehouse + LightGBM MLOps",
+    "headline": "Fundamental clarity and forensic risk intelligence for Indonesian stocks.",
+    "subheadline": "Screen IDX issuers by annualized valuation, dividend sustainability, Altman Z-Score, and Beneish M-Score — backed by explainable LightGBM distress predictions and real-time Kafka alerts.",
+    "quickJumpLabel": "Jump to ticker deep-dive",
+    "quickJumpPlaceholder": "Enter IDX ticker (e.g. BBCA, BBRI, ASII)...",
+    "quickJumpSubmit": "Inspect",
+    "featuredTickersLabel": "Featured IDX tickers",
+    "ctaWatchlist": "Open Watchlist & Alerts",
+    "ctaStatus": "View Live MLOps Status",
+    "telemetryTitle": "Live Backend Telemetry",
+    "telemetrySubtitle": "Real-time probe against arthala-api (FastAPI + Neon Postgres + LightGBM)",
+    "pillarsTitle": "Platform Architecture Highlights",
+    "pillars": {
+      "lakehouse": {
+        "title": "Medallion Lakehouse & Pandera DLQ",
+        "description": "Multi-source IDX fundamentals and OHLCV validated by strict Pandera schema contracts, transformed via dbt-duckdb, and synced to Neon Postgres."
+      },
+      "mlops": {
+        "title": "LightGBM + Bilingual SHAP MLOps",
+        "description": "Leak-free time-series distress scoring versioned in MLflow with Evidently AI drift monitoring and Top-3 SHAP drivers in English & Bahasa Indonesia."
+      },
+      "streaming": {
+        "title": "Real-Time Kafka & @ArthalaIDBot",
+        "description": "Event-driven Aiven Kafka streaming consumer delivering instant price/volume anomaly and material IDX disclosure alerts to Telegram."
+      }
+    },
+    "screenerShellTitle": "Public IDX Stock Screener",
+    "screenerShellDescription": "The interactive multi-filter screener table (Sector, PER, PBV, ROE, DER, Dividend Yield, Risk Tier) connects directly to GET /v1/screener in Task 4.2."
+  },
+  "tickerPage": {
+    "backToScreener": "Back to Screener",
+    "eyebrow": "IDX Issuer Deep-Dive",
+    "subtitle": "Interactive candlestick & volume charts, quarterly fundamental trends, forensic solvency ratios, and bilingual Top-3 SHAP risk explanations.",
+    "chartCardTitle": "Price Action & Volume (TradingView Lightweight Charts)",
+    "chartCardDesc": "Backed by GET /v1/tickers/{symbol} Silver OHLCV Parquet history (Task 4.3).",
+    "fundamentalsCardTitle": "Quarterly Fundamentals & Forensic Ratios",
+    "fundamentalsCardDesc": "Annualized EPS, ROE, DER, Accruals Ratio, Altman Z-Score, and Beneish M-Score trends.",
+    "shapCardTitle": "ML Financial Distress Score & Top-3 SHAP Drivers",
+    "shapCardDesc": "Real-time explainability rendered dynamically in your selected language (EN / ID)."
+  },
+  "watchlistPage": {
+    "eyebrow": "Personal Monitoring & Cum-Date Calendar",
+    "title": "Watchlist, Dividends & @ArthalaIDBot Alerts",
+    "subtitle": "Track your Indonesian dividend stocks, monitor upcoming IDX cum-dates, and link your Telegram account for instant real-time anomaly alerts.",
+    "freeTierTitle": "Free Tier",
+    "freeTierPrice": "Rp0 / month",
+    "freeTierFeatures": [
+      "Public IDX screener & ticker deep-dive",
+      "ML risk traffic-light badge (Safe / Watch / High Risk)",
+      "Up to 5 personal watchlist tickers",
+      "Daily EOD Telegram summary digest"
+    ],
+    "proTierTitle": "Arthala ID Pro",
+    "proTierPrice": "Rp39.000 / month via QRIS",
+    "proTierBadge": "Real-Time Alerts",
+    "proTierFeatures": [
+      "Unlimited personal watchlist tickers",
+      "Exact ML distress probability + Top-3 SHAP drivers (EN/ID)",
+      "Instant real-time Kafka alerts via @ArthalaIDBot",
+      "5-year quarterly fundamental history & dividend calendar alerts"
+    ],
+    "connectTelegramCta": "Connect @ArthalaIDBot",
+    "upgradeProCta": "Upgrade Pro via Mayar QRIS",
+    "upgradeProPending": "QRIS Checkout (Activating Soon)",
+    "calendarPreviewTitle": "Upcoming IDX Dividend Cum-Date Calendar",
+    "calendarPreviewDesc": "Powered by GET /v1/dividends/calendar and authenticated GET/POST/DELETE /v1/watchlist endpoints in Task 4.4."
+  },
+  "statusPage": {
+    "eyebrow": "Public Data Quality & MLOps Observability",
+    "title": "System Health & Pipeline Status",
+    "subtitle": "Transparent real-time telemetry across daily IDX ingestion, Pandera quarantine counts, MLflow model promotion, and Evidently AI drift monitoring.",
+    "overallHealthy": "All Systems Operational",
+    "overallDegraded": "Degraded / Offline",
+    "pipelinesTitle": "Recent Pipeline Runs",
+    "pipelinesEmpty": "Connect arthala-api to inspect live pipeline_runs telemetry.",
+    "checkedAt": "Last checked",
+    "databaseLabel": "Neon Postgres",
+    "databaseOk": "Connected",
+    "databaseDown": "Unavailable",
+    "modelSourceLabel": "Inference Model Source",
+    "columns": {
+      "pipeline": "Pipeline",
+      "status": "Status",
+      "processed": "Processed",
+      "quarantined": "Quarantined",
+      "watermark": "Watermark"
+    }
+  },
+  "footer": {
+    "description": "Open-source Indonesian stock fundamental analytics, forensic distress MLOps, and real-time Telegram alerting engineered on zero-cost cloud tiers.",
+    "disclaimer": "Compliance Notice: Arthala ID provides public financial data analytics software and automated alerts for informational purposes only — not investment advice, buy/sell signals, or fund management.",
+    "navigationTitle": "Platform",
+    "resourcesTitle": "Resources",
+    "apiDocs": "OpenAPI Docs",
+    "copyright": "Arthala ID — by Robit Al Hazmi. Open-source MIT License.",
+    "builtWith": "Hosted on Free Cloud Edge • 0 MiB VPS RAM"
+  }
+}

@@ -113,13 +113,14 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
 
-      - name: Lint, typecheck & build
+      - name: Lint, typecheck, test & build
         if: steps.detect.outputs.present == 'true'
         working-directory: apps/web
         run: |
           npm ci
           npm run lint
           npm run typecheck
+          npm test
           npm run build
 
   compose-validate:

@@ -1,5 +1,4 @@
 # Arthala ID — automated dependency updates
-# npm (apps/web) is added in Phase 4.1 once apps/web/package.json exists.
 version: 2
 updates:
   - package-ecosystem: "uv"
@@ -74,3 +73,14 @@ updates:
       # pyproject.toml pins requires-python = ">=3.12,<3.13"
       - dependency-name: "python"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: "npm"
+    directory: "/apps/web"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Asia/Jakarta"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "build(web)"

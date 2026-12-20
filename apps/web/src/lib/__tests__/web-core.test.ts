@@ -1,0 +1,150 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { ArthalaApiClient, ArthalaApiError } from "@/lib/api/client";
+import {
+  formatIdr,
+  formatIdrCompact,
+  formatMultiple,
+  formatPercent,
+  normalizeTicker,
+} from "@/lib/format";
+import { DEFAULT_LOCALE, isSupportedLocale, MESSAGES } from "@/lib/i18n";
+
+function collectLeafKeys(obj: unknown, prefix = ""): string[] {
+  if (typeof obj !== "object" || obj === null || Array.isArray(obj)) {
+    return [prefix];
+  }
+  const keys: string[] = [];
+  for (const [key, value] of Object.entries(obj)) {
+    const nextPrefix = prefix ? `${prefix}.${key}` : key;
+    keys.push(...collectLeafKeys(value, nextPrefix));
+  }
+  return keys.sort();
+}
+
+describe("i18n bilingual message catalogs", () => {
+  it("defaults to English and keeps EN and ID keys strictly 1:1", () => {
+    expect(DEFAULT_LOCALE).toBe("en");
+    expect(isSupportedLocale("en")).toBe(true);
+    expect(isSupportedLocale("id")).toBe(true);
+    expect(isSupportedLocale("fr")).toBe(false);
+
+    const enKeys = collectLeafKeys(MESSAGES.en);
+    const idKeys = collectLeafKeys(MESSAGES.id);
+    expect(idKeys).toEqual(enKeys);
+
+    expect(MESSAGES.en.brand.name).toBe("Arthala ID");
+    expect(MESSAGES.id.brand.name).toBe("Arthala ID");
+    expect(MESSAGES.en.brand.attribution).toContain("Robit Al Hazmi");
+    expect(MESSAGES.id.brand.attribution).toContain("Robit Al Hazmi");
+  });
+});
+
+describe("bilingual IDX financial formatters", () => {
+  it("normalizes ticker codes and strips .JK suffix", () => {
+    expect(normalizeTicker(" bbca.jk ")).toBe("BBCA");
+    expect(normalizeTicker("tlkm")).toBe("TLKM");
+  });
+
+  it("formats IDR, compact trillions/billions, percentages, and multiples", () => {
+    expect(formatIdr(10250, "en")).toBe("Rp10,250");
+    expect(formatIdr(10250, "id")).toBe("Rp10.250");
+    expect(formatIdr(null, "en")).toBe("—");
+
+    expect(formatIdrCompact(1_260_000_000_000_000, "en")).toBe("Rp1,260.0T");
+    expect(formatIdrCompact(15_500_000_000, "en")).toBe("Rp15.5B");
+    expect(formatIdrCompact(15_500_000_000, "id")).toBe("Rp15,5M");
+
+    expect(formatPercent(2.95, "en", { signed: true })).toBe("+2.95%");
+    expect(formatPercent(-1.4, "en", { signed: true })).toBe("-1.40%");
+    expect(formatMultiple(12.345, "en")).toBe("12.35x");
+  });
+});
+
+describe("ArthalaApiClient", () => {
+  it("serializes screener query parameters cleanly and omits undefined values", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          items: [],
+          total: 0,
+          page: 1,
+          page_size: 25,
+          total_pages: 0,
+          sectors: ["Financials"],
+          as_of_date: "2026-11-28",
+          model_version: "arthala-distress-lgbm-v3",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    const client = new ArthalaApiClient({
+      baseUrl: "https://api.arthala.id///",
+      fetchImpl: fetchMock,
+    });
+    const res = await client.getScreener({
+      sector: "Financials",
+      risk_tier: "SAFE",
+      max_per: 20,
+      sort_by: "dividend_yield_pct",
+      sort_dir: "desc",
+      page: 1,
+      page_size: 25,
+    });
+
+    expect(res.sectors).toEqual(["Financials"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [calledUrl] = fetchMock.mock.calls[0] ?? [];
+    expect(String(calledUrl)).toBe(
+      "https://api.arthala.id/v1/screener?sector=Financials&risk_tier=SAFE&max_per=20&sort_by=dividend_yield_pct&sort_dir=desc&page=1&page_size=25",
+    );
+  });
+
+  it("normalizes ticker paths and forwards Bearer tokens on authenticated watchlist calls", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          bot_username: "ArthalaIDBot",
+          token: "tok-demo-123",
+          deep_link_url: "https://t.me/ArthalaIDBot?start=tok-demo-123",
+          expires_in_seconds: 900,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    const client = new ArthalaApiClient({
+      baseUrl: "http://localhost:8000",
+      fetchImpl: fetchMock,
+    });
+    const link = await client.createTelegramLink("sample-jwt-token");
+    expect(link.bot_username).toBe("ArthalaIDBot");
+
+    const [, init] = fetchMock.mock.calls[0] ?? [];
+    const headers = new Headers(init?.headers);
+    expect(headers.get("Authorization")).toBe("Bearer sample-jwt-token");
+  });
+
+  it("throws typed ArthalaApiError with FastAPI detail message on HTTP errors", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ detail: "Ticker 'ZZZZ' not found" }), {
+        status: 404,
+        statusText: "Not Found",
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    const client = new ArthalaApiClient({
+      baseUrl: "http://localhost:8000",
+      fetchImpl: fetchMock,
+    });
+
+    await expect(client.getTickerDetail("zzzz.jk")).rejects.toMatchObject({
+      name: "ArthalaApiError",
+      status: 404,
+      detail: "Ticker 'ZZZZ' not found",
+      endpoint: "/v1/tickers/ZZZZ",
+    } satisfies Partial<ArthalaApiError>);
+  });
+});
