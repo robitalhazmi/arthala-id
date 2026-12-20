@@ -1,0 +1,138 @@
+{
+  "brand": {
+    "name": "Arthala ID",
+    "attribution": "oleh Robit Al Hazmi",
+    "fullTitle": "Arthala ID — Intelijen Fundamental, Dividen & MLOps BEI",
+    "tagline": "Screener saham BEI berstandar institusional, skor risiko anomali keuangan berbasis ML dengan penjelasan SHAP dwibahasa, serta notifikasi Telegram real-time via Kafka.",
+    "badge": "Platform Intelijen BEI"
+  },
+  "nav": {
+    "screener": "Screener",
+    "watchlist": "Watchlist & Dividen",
+    "status": "Status Sistem",
+    "telegramBot": "@ArthalaIDBot",
+    "github": "GitHub",
+    "openMenu": "Buka menu navigasi",
+    "closeMenu": "Tutup menu navigasi",
+    "languageLabel": "Ganti bahasa"
+  },
+  "common": {
+    "loading": "Memuat...",
+    "retry": "Coba Lagi",
+    "live": "API Terhubung",
+    "offline": "API Offline (Pratinjau Lokal)",
+    "comingSoon": "Hadir di Tahap Berikutnya",
+    "viewTicker": "Lihat Emiten",
+    "openBot": "Buka @ArthalaIDBot",
+    "apiEndpoint": "Endpoint API",
+    "modelVersion": "Model ML Aktif",
+    "tickersTracked": "Emiten BEI Terpantau",
+    "quarantineRows": "Baris Karantina (DLQ)",
+    "driftStatus": "Drift Model",
+    "driftClean": "Stabil",
+    "driftDetected": "Drift Terdeteksi",
+    "riskTiers": {
+      "SAFE": "Aman",
+      "WATCH": "Waspada",
+      "HIGH_RISK": "Risiko Tinggi"
+    }
+  },
+  "home": {
+    "eyebrow": "Bursa Efek Indonesia (BEI) • Medallion Lakehouse + LightGBM MLOps",
+    "headline": "Kejelasan fundamental dan deteksi risiko forensik untuk saham Indonesia.",
+    "subheadline": "Saring emiten BEI berdasarkan valuasi tahunan, konsistensi dividen, Altman Z-Score, dan Beneish M-Score — didukung prediksi risiko LightGBM yang transparan serta notifikasi Kafka real-time.",
+    "quickJumpLabel": "Buka analisis mendalam emiten",
+    "quickJumpPlaceholder": "Masukkan kode saham BEI (mis. BBCA, BBRI, ASII)...",
+    "quickJumpSubmit": "Analisis",
+    "featuredTickersLabel": "Emiten BEI pilihan",
+    "ctaWatchlist": "Buka Watchlist & Notifikasi",
+    "ctaStatus": "Lihat Status MLOps",
+    "telemetryTitle": "Telemetri Backend Langsung",
+    "telemetrySubtitle": "Pemeriksaan langsung ke arthala-api (FastAPI + Neon Postgres + LightGBM)",
+    "pillarsTitle": "Arsitektur Utama Platform",
+    "pillars": {
+      "lakehouse": {
+        "title": "Medallion Lakehouse & Pandera DLQ",
+        "description": "Data fundamental dan harga harian BEI divalidasi kontrak skema Pandera, ditransformasi via dbt-duckdb, dan disinkronkan ke Neon Postgres."
+      },
+      "mlops": {
+        "title": "LightGBM + Penjelasan SHAP Dwibahasa",
+        "description": "Skor tekanan keuangan tanpa kebocoran data yang tercatat di MLflow dengan pemantauan drift Evidently AI dan 3 faktor SHAP utama dalam Bahasa Inggris & Indonesia."
+      },
+      "streaming": {
+        "title": "Kafka Real-Time & @ArthalaIDBot",
+        "description": "Consumer streaming Aiven Kafka asinkron yang mengirim peringatan lonjakan volume/harga dan keterbukaan informasi BEI secara instan ke Telegram."
+      }
+    },
+    "screenerShellTitle": "Screener Saham BEI Publik",
+    "screenerShellDescription": "Tabel screener interaktif multi-filter (Sektor, PER, PBV, ROE, DER, Yield Dividen, Tingkat Risiko) terhubung langsung ke GET /v1/screener pada Task 4.2."
+  },
+  "tickerPage": {
+    "backToScreener": "Kembali ke Screener",
+    "eyebrow": "Analisis Mendalam Emiten BEI",
+    "subtitle": "Grafik candlestick & volume interaktif, tren laporan keuangan kuartalan, rasio solvabilitas forensik, serta 3 faktor risiko SHAP dwibahasa.",
+    "chartCardTitle": "Pergerakan Harga & Volume (TradingView Lightweight Charts)",
+    "chartCardDesc": "Didukung data historis OHLCV Silver Parquet melalui GET /v1/tickers/{symbol} (Task 4.3).",
+    "fundamentalsCardTitle": "Fundamental Kuartalan & Rasio Forensik",
+    "fundamentalsCardDesc": "Tren EPS tahunan, ROE, DER, Rasio Akrual, Altman Z-Score, dan Beneish M-Score.",
+    "shapCardTitle": "Skor Risiko Keuangan ML & 3 Faktor SHAP Utama",
+    "shapCardDesc": "Penjelasan otomatis yang ditampilkan secara dinamis sesuai bahasa pilihan Anda (EN / ID)."
+  },
+  "watchlistPage": {
+    "eyebrow": "Pemantauan Pribadi & Kalender Cum-Date",
+    "title": "Watchlist, Dividen & Notifikasi @ArthalaIDBot",
+    "subtitle": "Pantau saham dividen Indonesia pilihan Anda, cek jadwal cum-date BEI mendatang, dan hubungkan akun Telegram untuk peringatan anomali real-time.",
+    "freeTierTitle": "Paket Gratis",
+    "freeTierPrice": "Rp0 / bulan",
+    "freeTierFeatures": [
+      "Akses penuh screener BEI & analisis emiten",
+      "Lencana lampu lalu lintas risiko ML (Aman / Waspada / Risiko Tinggi)",
+      "Hingga 5 emiten di watchlist pribadi",
+      "Ringkasan harian EOD melalui Telegram"
+    ],
+    "proTierTitle": "Arthala ID Pro",
+    "proTierPrice": "Rp39.000 / bulan via QRIS",
+    "proTierBadge": "Notifikasi Real-Time",
+    "proTierFeatures": [
+      "Watchlist pribadi tanpa batas emiten",
+      "Probabilitas risiko ML akurat + 3 faktor SHAP utama (EN/ID)",
+      "Peringatan Kafka instan real-time via @ArthalaIDBot",
+      "Riwayat laporan kuartalan 5 tahun & pengingat jadwal dividen"
+    ],
+    "connectTelegramCta": "Hubungkan @ArthalaIDBot",
+    "upgradeProCta": "Upgrade Pro via Mayar QRIS",
+    "upgradeProPending": "Pembayaran QRIS (Segera Aktif)",
+    "calendarPreviewTitle": "Kalender Cum-Date Dividen BEI Mendatang",
+    "calendarPreviewDesc": "Didukung oleh endpoint GET /v1/dividends/calendar serta GET/POST/DELETE /v1/watchlist pada Task 4.4."
+  },
+  "statusPage": {
+    "eyebrow": "Observabilitas Kualitas Data & MLOps Publik",
+    "title": "Kesehatan Sistem & Status Pipeline",
+    "subtitle": "Telemetri transparan real-time untuk ingesti harian BEI, jumlah baris karantina Pandera, versi model produksi MLflow, dan status drift Evidently AI.",
+    "overallHealthy": "Seluruh Sistem Berjalan Normal",
+    "overallDegraded": "Terganggu / Offline",
+    "pipelinesTitle": "Riwayat Eksekusi Pipeline Terbaru",
+    "pipelinesEmpty": "Hubungkan arthala-api untuk melihat telemetri pipeline_runs secara langsung.",
+    "checkedAt": "Terakhir diperiksa",
+    "databaseLabel": "Neon Postgres",
+    "databaseOk": "Terhubung",
+    "databaseDown": "Tidak Tersedia",
+    "modelSourceLabel": "Sumber Model Inferensi",
+    "columns": {
+      "pipeline": "Pipeline",
+      "status": "Status",
+      "processed": "Diproses",
+      "quarantined": "Karantina",
+      "watermark": "Watermark"
+    }
+  },
+  "footer": {
+    "description": "Perangkat lunak open-source analitik fundamental saham BEI, MLOps deteksi risiko keuangan, dan pengingat Telegram real-time berbasis layanan cloud gratis.",
+    "disclaimer": "Catatan Kepatuhan: Arthala ID menyediakan perangkat lunak analitik data publik dan pengingat otomatis semata untuk informasi — bukan nasihat investasi, bukan sinyal jual-beli efek, dan bukan layanan pengelolaan dana.",
+    "navigationTitle": "Platform",
+    "resourcesTitle": "Tautan",
+    "apiDocs": "Dokumentasi OpenAPI",
+    "copyright": "Arthala ID — oleh Robit Al Hazmi. Lisensi Open-Source MIT.",
+    "builtWith": "Dihosting di Free Cloud Edge • 0 MiB RAM VPS"
+  }
+}

@@ -111,6 +111,11 @@ docker-build:
     docker build -f apps/api/Dockerfile -t arthala-api:local .
     docker build -f apps/worker/Dockerfile -t arthala-worker:local .
 
+# Validate Next.js frontend (lint, strict typecheck, unit tests, production build)
+[group('quality')]
+web-check:
+    cd apps/web && npm run lint && npm run typecheck && npm test && npm run build
+
 # Run every Python + dbt + compose gate enforced by CI
 [group('quality')]
 check:
