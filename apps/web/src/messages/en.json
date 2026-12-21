@@ -357,22 +357,126 @@
   "statusPage": {
     "eyebrow": "Public Data Quality & MLOps Observability",
     "title": "System Health & Pipeline Status",
-    "subtitle": "Transparent real-time telemetry across daily IDX ingestion, Pandera quarantine counts, MLflow model promotion, and Evidently AI drift monitoring.",
+    "subtitle": "Transparent real-time telemetry across daily IDX ingestion, Pandera quarantine counts, Kafka replay heartbeat, MLflow model promotion, and Evidently AI drift monitoring.",
     "overallHealthy": "All Systems Operational",
-    "overallDegraded": "Degraded / Offline",
-    "pipelinesTitle": "Recent Pipeline Runs",
-    "pipelinesEmpty": "Connect arthala-api to inspect live pipeline_runs telemetry.",
+    "overallDegraded": "Degraded / Attention Required",
+    "liveSourceBadge": "Live API Telemetry",
+    "demoSourceBadge": "Offline Preview Snapshot",
+    "demoBanner": "Showing deterministic offline observability telemetry because arthala-api is unreachable at this endpoint. Switch preview scenarios to inspect both healthy and drift-alert states.",
+    "scenarioLabel": "Preview scenario",
+    "scenarioHealthy": "Healthy Production",
+    "scenarioDrift": "Drift & DLQ Alert",
+    "refreshNow": "Refresh",
+    "refreshing": "Refreshing...",
+    "autoRefreshOn": "Auto-refresh: 30s",
+    "autoRefreshOff": "Auto-refresh: Off",
+    "latencyLabel": "API latency",
     "checkedAt": "Last checked",
     "databaseLabel": "Neon Postgres",
     "databaseOk": "Connected",
     "databaseDown": "Unavailable",
     "modelSourceLabel": "Inference Model Source",
+    "etl": {
+      "title": "Live ETL Freshness",
+      "subtitle": "Daily IDX Medallion Lakehouse to Neon Postgres",
+      "states": {
+        "fresh": "Fresh (Within SLA)",
+        "aging": "Aging (> 84h)",
+        "stale": "Stale (> 7d)",
+        "unknown": "No ETL Run Yet"
+      },
+      "screenerAsOf": "Screener As-Of Date",
+      "lastSyncRun": "Latest Sync Run",
+      "issuersTracked": "IDX Issuers Tracked",
+      "rowsProcessed": "ETL Rows Processed",
+      "databaseLabel": "Neon Postgres"
+    },
+    "quarantine": {
+      "title": "Pandera Quarantine / DLQ",
+      "subtitle": "Schema-contract enforcement (bad rows never silently dropped)",
+      "states": {
+        "clean": "Clean (0 Quarantined)",
+        "low": "Low DLQ Activity",
+        "elevated": "Elevated DLQ"
+      },
+      "recentRowsLabel": "Quarantined (30d)",
+      "rateLabel": "Latest Run DLQ Rate",
+      "affectedSourcesLabel": "Sources with DLQ Rows",
+      "noneAffected": "All ingestion contracts passed cleanly",
+      "dlqPathLabel": "Lakehouse DLQ Prefix"
+    },
+    "kafka": {
+      "title": "Kafka Replay Heartbeat",
+      "subtitle": "Aiven Kafka streaming demo & anomaly feed",
+      "states": {
+        "active": "Heartbeat Active",
+        "idle": "Idle (> 24h)",
+        "failed": "Replay Failed",
+        "never_run": "No Replay Recorded"
+      },
+      "lastHeartbeat": "Last Heartbeat",
+      "ticksPublished": "IDX Ticks Published",
+      "disclosuresPublished": "Disclosures Published",
+      "replayDateLabel": "Historical Replay Date",
+      "topicsLabel": "Topics",
+      "triggerWorkflowCta": "Trigger Replay Demo Workflow"
+    },
+    "mlflow": {
+      "title": "MLflow Model Registry & Inference",
+      "subtitle": "LightGBM + bilingual SHAP production serving",
+      "loadedBadge": "Loaded in Memory",
+      "fallbackBadge": "Fallback / Offline",
+      "unknownBadge": "Probe Unavailable",
+      "activeVersionLabel": "Production Version",
+      "modelSourceLabel": "Artifact Source",
+      "batchScoredLabel": "Latest Batch Score",
+      "apiVersionLabel": "FastAPI Service",
+      "openApiCta": "OpenAPI Docs",
+      "metricsCta": "Prometheus /metrics"
+    },
+    "evidently": {
+      "title": "Evidently AI Drift Monitor",
+      "subtitle": "Quarterly forensic feature distribution checks",
+      "states": {
+        "stable": "Stable — No Drift",
+        "drift": "Drift Detected",
+        "unchecked": "Awaiting First Check"
+      },
+      "lastCheckLabel": "Last Drift Check",
+      "issuersEvaluatedLabel": "Issuers Evaluated",
+      "watermarkLabel": "Drift Report Summary",
+      "retrainPolicyLabel": "Automated Action",
+      "retrainPolicyStable": "Weekly scheduled retraining (ml_retrain.yml)",
+      "retrainPolicyDrift": "GitHub Issue opened & retraining workflow triggered",
+      "workflowCta": "View ML Retrain Workflow"
+    },
+    "pipelinesTitle": "Pipeline Runs Telemetry Ledger",
+    "pipelinesSubtitle": "Latest execution per pipeline recorded in Neon Postgres pipeline_runs.",
+    "pipelinesEmpty": "No pipeline runs match the selected filters.",
+    "categories": {
+      "all": "All Layers",
+      "etl": "Medallion ETL",
+      "mlops": "MLOps & Drift",
+      "streaming": "Kafka Streaming",
+      "other": "Other"
+    },
+    "statusFilters": {
+      "all": "All Statuses",
+      "SUCCESS": "Success",
+      "PARTIAL": "Partial",
+      "FAILED": "Failed",
+      "RUNNING": "Running"
+    },
     "columns": {
       "pipeline": "Pipeline",
+      "layer": "Layer",
       "status": "Status",
       "processed": "Processed",
       "quarantined": "Quarantined",
-      "watermark": "Watermark"
+      "duration": "Duration",
+      "drift": "Drift",
+      "watermark": "Watermark",
+      "finished": "Completed"
     }
   },
   "footer": {

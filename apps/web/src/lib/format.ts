@@ -122,3 +122,26 @@ export function formatDate(
     day: "2-digit",
   }).format(parsed);
 }
+
+export function formatDateTime(
+  isoTimestamp: string | null | undefined,
+  locale: Locale,
+): string {
+  if (!isoTimestamp) {
+    return "—";
+  }
+  const parsed = new Date(isoTimestamp);
+  if (Number.isNaN(parsed.getTime())) {
+    return isoTimestamp;
+  }
+  const formatted = new Intl.DateTimeFormat(INTL_LOCALE[locale], {
+    year: "numeric",
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "UTC",
+  }).format(parsed);
+  return `${formatted} UTC`;
+}
