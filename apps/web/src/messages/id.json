@@ -357,22 +357,126 @@
   "statusPage": {
     "eyebrow": "Observabilitas Kualitas Data & MLOps Publik",
     "title": "Kesehatan Sistem & Status Pipeline",
-    "subtitle": "Telemetri transparan real-time untuk ingesti harian BEI, jumlah baris karantina Pandera, versi model produksi MLflow, dan status drift Evidently AI.",
+    "subtitle": "Telemetri transparan real-time untuk ingesti harian BEI, jumlah baris karantina Pandera, detak replay Kafka, versi model produksi MLflow, dan status drift Evidently AI.",
     "overallHealthy": "Seluruh Sistem Berjalan Normal",
-    "overallDegraded": "Terganggu / Offline",
-    "pipelinesTitle": "Riwayat Eksekusi Pipeline Terbaru",
-    "pipelinesEmpty": "Hubungkan arthala-api untuk melihat telemetri pipeline_runs secara langsung.",
+    "overallDegraded": "Terganggu / Perlu Perhatian",
+    "liveSourceBadge": "Telemetri API Langsung",
+    "demoSourceBadge": "Pratinjau Data Offline",
+    "demoBanner": "Menampilkan sampel telemetri observabilitas offline karena arthala-api belum terhubung di endpoint ini. Ubah skenario pratinjau untuk melihat tampilan normal dan peringatan drift.",
+    "scenarioLabel": "Skenario pratinjau",
+    "scenarioHealthy": "Produksi Normal",
+    "scenarioDrift": "Peringatan Drift & DLQ",
+    "refreshNow": "Segarkan",
+    "refreshing": "Menyegarkan...",
+    "autoRefreshOn": "Segar otomatis: 30d",
+    "autoRefreshOff": "Segar otomatis: Mati",
+    "latencyLabel": "Latensi API",
     "checkedAt": "Terakhir diperiksa",
     "databaseLabel": "Neon Postgres",
     "databaseOk": "Terhubung",
     "databaseDown": "Tidak Tersedia",
     "modelSourceLabel": "Sumber Model Inferensi",
+    "etl": {
+      "title": "Kesegaran ETL Langsung",
+      "subtitle": "Medallion Lakehouse BEI Harian ke Neon Postgres",
+      "states": {
+        "fresh": "Segar (Sesuai SLA)",
+        "aging": "Menua (> 84 jam)",
+        "stale": "Usang (> 7 hari)",
+        "unknown": "Belum Ada Eksekusi ETL"
+      },
+      "screenerAsOf": "Tanggal Data Screener",
+      "lastSyncRun": "Sinkronisasi Terakhir",
+      "issuersTracked": "Emiten BEI Terpantau",
+      "rowsProcessed": "Baris ETL Diproses",
+      "databaseLabel": "Neon Postgres"
+    },
+    "quarantine": {
+      "title": "Karantina Pandera / DLQ",
+      "subtitle": "Validasi kontrak skema (baris rusak tidak dibuang diam-diam)",
+      "states": {
+        "clean": "Bersih (0 Karantina)",
+        "low": "Aktivitas DLQ Rendah",
+        "elevated": "DLQ Meningkat"
+      },
+      "recentRowsLabel": "Baris Karantina (30h)",
+      "rateLabel": "Rasio DLQ Eksekusi Terakhir",
+      "affectedSourcesLabel": "Sumber dengan Baris DLQ",
+      "noneAffected": "Seluruh kontrak ingesti lulus bersih",
+      "dlqPathLabel": "Prefiks DLQ Lakehouse"
+    },
+    "kafka": {
+      "title": "Detak Replay Kafka",
+      "subtitle": "Streaming demo Aiven Kafka & umpan anomali",
+      "states": {
+        "active": "Detak Aktif",
+        "idle": "Siaga (> 24 jam)",
+        "failed": "Replay Gagal",
+        "never_run": "Belum Ada Replay"
+      },
+      "lastHeartbeat": "Detak Terakhir",
+      "ticksPublished": "Tick BEI Terkirim",
+      "disclosuresPublished": "Keterbukaan Terkirim",
+      "replayDateLabel": "Tanggal Replay Historis",
+      "topicsLabel": "Topik",
+      "triggerWorkflowCta": "Jalankan Workflow Replay Demo"
+    },
+    "mlflow": {
+      "title": "Registri Model MLflow & Inferensi",
+      "subtitle": "Layanan produksi LightGBM + SHAP dwibahasa",
+      "loadedBadge": "Dimuat di Memori",
+      "fallbackBadge": "Cadangan / Offline",
+      "unknownBadge": "Probe Tidak Tersedia",
+      "activeVersionLabel": "Versi Produksi",
+      "modelSourceLabel": "Sumber Artefak",
+      "batchScoredLabel": "Skor Batch Terakhir",
+      "apiVersionLabel": "Layanan FastAPI",
+      "openApiCta": "Dokumentasi OpenAPI",
+      "metricsCta": "Prometheus /metrics"
+    },
+    "evidently": {
+      "title": "Pemantau Drift Evidently AI",
+      "subtitle": "Pemeriksaan distribusi fitur forensik kuartalan",
+      "states": {
+        "stable": "Stabil — Tanpa Drift",
+        "drift": "Drift Terdeteksi",
+        "unchecked": "Menunggu Pemeriksaan Pertama"
+      },
+      "lastCheckLabel": "Pemeriksaan Terakhir",
+      "issuersEvaluatedLabel": "Emiten Dievaluasi",
+      "watermarkLabel": "Ringkasan Laporan Drift",
+      "retrainPolicyLabel": "Tindakan Otomatis",
+      "retrainPolicyStable": "Pelatihan ulang terjadwal mingguan (ml_retrain.yml)",
+      "retrainPolicyDrift": "Issue GitHub dibuka & workflow latih ulang dipicu",
+      "workflowCta": "Lihat Workflow Latih Ulang ML"
+    },
+    "pipelinesTitle": "Buku Besar Telemetri Eksekusi Pipeline",
+    "pipelinesSubtitle": "Eksekusi terbaru per pipeline yang tercatat di Neon Postgres pipeline_runs.",
+    "pipelinesEmpty": "Tidak ada eksekusi pipeline yang cocok dengan filter terpilih.",
+    "categories": {
+      "all": "Semua Lapisan",
+      "etl": "Medallion ETL",
+      "mlops": "MLOps & Drift",
+      "streaming": "Streaming Kafka",
+      "other": "Lainnya"
+    },
+    "statusFilters": {
+      "all": "Semua Status",
+      "SUCCESS": "Sukses",
+      "PARTIAL": "Parsial",
+      "FAILED": "Gagal",
+      "RUNNING": "Berjalan"
+    },
     "columns": {
       "pipeline": "Pipeline",
+      "layer": "Lapisan",
       "status": "Status",
       "processed": "Diproses",
       "quarantined": "Karantina",
-      "watermark": "Watermark"
+      "duration": "Durasi",
+      "drift": "Drift",
+      "watermark": "Watermark",
+      "finished": "Selesai"
     }
   },
   "footer": {
