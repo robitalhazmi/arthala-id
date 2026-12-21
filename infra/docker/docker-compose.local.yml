@@ -71,7 +71,7 @@ services:
     logging: *default-logging
 
   minio-init:
-    image: cgr.dev/chainguard/minio-client@sha256:cc9ffb16e7edded457951b7a198c31c8e53b9ef4a47a2dc2c43078e98f8989a3
+    image: cgr.dev/chainguard/minio-client@sha256:42e12600bb3c827e81f6d65edd19d1f627f781963c614061b8b00d4453b02a86
     depends_on:
       minio:
         condition: service_healthy
