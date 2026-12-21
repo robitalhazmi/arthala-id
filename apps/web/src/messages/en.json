@@ -127,12 +127,123 @@
     "backToScreener": "Back to Screener",
     "eyebrow": "IDX Issuer Deep-Dive",
     "subtitle": "Interactive candlestick & volume charts, quarterly fundamental trends, forensic solvency ratios, and bilingual Top-3 SHAP risk explanations.",
-    "chartCardTitle": "Price Action & Volume (TradingView Lightweight Charts)",
-    "chartCardDesc": "Backed by GET /v1/tickers/{symbol} Silver OHLCV Parquet history (Task 4.3).",
-    "fundamentalsCardTitle": "Quarterly Fundamentals & Forensic Ratios",
-    "fundamentalsCardDesc": "Annualized EPS, ROE, DER, Accruals Ratio, Altman Z-Score, and Beneish M-Score trends.",
-    "shapCardTitle": "ML Financial Distress Score & Top-3 SHAP Drivers",
-    "shapCardDesc": "Real-time explainability rendered dynamically in your selected language (EN / ID)."
+    "demoBanner": "Showing deterministic offline preview data because arthala-api is unreachable. Switch between BBCA (Safe) and WSKT (High Risk FCA) to inspect live chart, forensic, and bilingual SHAP layouts.",
+    "quickCompareLabel": "Compare",
+    "compareSafe": "BBCA (Safe)",
+    "compareRisk": "WSKT (High Risk FCA)",
+    "notFoundTitle": "Ticker not found",
+    "notFoundBody": "We could not find data for this IDX ticker symbol.",
+    "boardLabel": "Board",
+    "bankingAdjustedBadge": "IDX Bank-Adjusted",
+    "notationsLabel": "IDX Notasi Khusus",
+    "metricsStrip": {
+      "marketCap": "Market Cap",
+      "per": "PER (TTM)",
+      "pbv": "PBV",
+      "roe": "ROE",
+      "der": "DER",
+      "dividendYield": "Div Yield",
+      "ttmEps": "TTM EPS",
+      "revGrowth": "Rev YoY",
+      "netIncGrowth": "Net Inc YoY"
+    },
+    "chart": {
+      "title": "Price Action & Volume",
+      "subtitle": "TradingView Lightweight Charts • Daily OHLCV",
+      "open": "O",
+      "high": "H",
+      "low": "L",
+      "close": "C",
+      "volume": "Vol",
+      "noData": "Historical OHLCV series is not available yet for this issuer."
+    },
+    "forensic": {
+      "sectionTitle": "Forensic Solvency & Earnings Quality",
+      "altmanTitle": "Altman Z-Score",
+      "altmanFormula": "Z = 6.56 X₁ + 3.26 X₂ + 6.72 X₃ + 1.05 X₄ + 3.25",
+      "altmanZones": {
+        "safe": "Safe Zone (≥ 2.99)",
+        "grey": "Grey Zone (1.81 – 2.99)",
+        "distress": "Distress Zone (< 1.81)",
+        "bank_adjusted": "Bank Sector Adjusted",
+        "unknown": "Not Available"
+      },
+      "altmanBankNote": "Indonesian banks carry structural deposit leverage; Arthala ID supplies sector-relative solvency benchmarks to LightGBM.",
+      "altmanCorpNote": "Scores below 1.81 signal heightened balance-sheet solvency stress; above 2.99 indicates strong distress buffer.",
+      "beneishTitle": "Beneish M-Score",
+      "beneishFormula": "8-factor accounting anomaly cutoff: -1.78",
+      "beneishZones": {
+        "clean": "Clean (≤ -1.78)",
+        "elevated": "Anomaly Risk (> -1.78)",
+        "unknown": "Not Available"
+      },
+      "beneishNote": "Values greater than -1.78 flag elevated earnings manipulation or aggressive revenue-recognition risk.",
+      "accrualsTitle": "Cash-Flow Accruals Ratio",
+      "accrualsFormula": "(Net Income − Operating CF) / Total Assets",
+      "accrualsZones": {
+        "cash_backed": "Cash-Backed (≤ 0.00)",
+        "neutral": "Moderate (0.00 – 0.08)",
+        "high_accruals": "High Accruals (> 0.08)",
+        "unknown": "Not Available"
+      },
+      "accrualsNote": "Negative or near-zero accruals show reported profit is supported by real operating cash inflows."
+    },
+    "shap": {
+      "title": "ML Distress Score & Top-3 SHAP Explainability",
+      "subtitle": "LightGBM TreeExplainer risk attribution in English & Bahasa Indonesia.",
+      "probabilityLabel": "Distress Probability",
+      "modelLabel": "Model",
+      "runLiveInference": "Run Live Inference",
+      "runningInference": "Scoring...",
+      "liveInferenceMeta": "Live inference: {ms} ms ({source})",
+      "liveInferenceUnavailable": "Live POST /v1/predict/distress requires arthala-api online.",
+      "topDriversTitle": "Top-3 SHAP Risk Drivers",
+      "increasesRisk": "Increases Risk",
+      "reducesRisk": "Reduces Risk",
+      "impact": {
+        "high": "High Impact",
+        "medium": "Medium Impact",
+        "low": "Low Impact"
+      },
+      "empty": "SHAP attribution drivers are not available yet for this issuer."
+    },
+    "fundamentals": {
+      "title": "Quarterly Fundamentals & Cash Conversion",
+      "subtitle": "Reported IDX quarterly financials (IDR)",
+      "tabs": {
+        "revenueProfit": "Revenue & Net Income",
+        "cashFlow": "Operating CF vs Net Income",
+        "eps": "Quarterly EPS"
+      },
+      "legend": {
+        "revenue": "Revenue",
+        "netIncome": "Net Income",
+        "operatingCf": "Operating CF",
+        "eps": "EPS (IDR)"
+      },
+      "columns": {
+        "period": "Period",
+        "revenue": "Revenue",
+        "netIncome": "Net Income",
+        "operatingCf": "Operating CF",
+        "equity": "Total Equity",
+        "eps": "EPS"
+      },
+      "empty": "Quarterly financial history is not available yet for this issuer."
+    },
+    "dividends": {
+      "title": "Dividend Payout History",
+      "subtitle": "Historical IDX cum-date and payment records",
+      "columns": {
+        "year": "FY",
+        "dps": "DPS",
+        "cumDate": "Cum-Date",
+        "exDate": "Ex-Date",
+        "paymentDate": "Payment Date",
+        "payoutRatio": "Payout Ratio"
+      },
+      "empty": "No recent cash dividend records for this issuer."
+    }
   },
   "watchlistPage": {
     "eyebrow": "Personal Monitoring & Cum-Date Calendar",
