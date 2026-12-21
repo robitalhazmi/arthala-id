@@ -131,6 +131,8 @@
     "quickCompareLabel": "Bandingkan",
     "compareSafe": "BBCA (Aman)",
     "compareRisk": "WSKT (Risiko Tinggi FCA)",
+    "addToWatchlist": "Tambah ke Watchlist",
+    "inWatchlist": "Dipantau",
     "notFoundTitle": "Emiten tidak ditemukan",
     "notFoundBody": "Kami tidak menemukan data untuk kode saham BEI tersebut.",
     "boardLabel": "Papan",
@@ -249,6 +251,86 @@
     "eyebrow": "Pemantauan Pribadi & Kalender Cum-Date",
     "title": "Watchlist, Dividen & Notifikasi @ArthalaIDBot",
     "subtitle": "Pantau saham dividen Indonesia pilihan Anda, cek jadwal cum-date BEI mendatang, dan hubungkan akun Telegram untuk peringatan anomali real-time.",
+    "auth": {
+      "signedOutTitle": "Masuk untuk mengelola watchlist BEI pribadi Anda",
+      "signedOutBody": "Simpan daftar emiten pantauan, atur notifikasi keterbukaan/anomali/dividen, dan buat tautan satu klik untuk @ArthalaIDBot.",
+      "tabLocal": "Masuk Investor",
+      "tabJwt": "Token API Langsung (JWT)",
+      "emailLabel": "Alamat email",
+      "emailPlaceholder": "investor@arthala.id",
+      "nameLabel": "Nama lengkap",
+      "namePlaceholder": "Robit Al Hazmi",
+      "planPreviewLabel": "Paket workspace",
+      "jwtLabel": "Bearer Access Token (HS256 JWT)",
+      "jwtPlaceholder": "Tempel JWT bertanda tangan API_JWT_SECRET...",
+      "signInButton": "Masuk & Buka Watchlist",
+      "signOutButton": "Keluar",
+      "signedInAs": "Masuk sebagai",
+      "modeLive": "Tersinkron dengan arthala-api",
+      "modeLocal": "Workspace Browser Lokal",
+      "invalidEmail": "Masukkan alamat email yang valid.",
+      "invalidJwt": "Tempelkan token Bearer JWT yang valid."
+    },
+    "manager": {
+      "title": "Watchlist BEI Pribadi",
+      "quotaFree": "{count} / {limit} kuota emiten GRATIS terpakai",
+      "quotaPro": "{count} emiten • PRO Tanpa Batas",
+      "addPlaceholder": "Tambah kode saham BEI (mis. BMRI, TLKM, UNTR)...",
+      "addButton": "Tambah",
+      "quickAddLabel": "Tambah cepat",
+      "removeButton": "Hapus",
+      "limitReachedBanner": "Batas watchlist paket GRATIS tercapai (5 emiten). Hapus salah satu emiten atau upgrade ke Arthala ID Pro untuk watchlist tanpa batas & notifikasi Kafka real-time.",
+      "emptyTitle": "Watchlist Anda masih kosong",
+      "emptyBody": "Tambahkan saham blue-chip atau pembagi dividen BEI di atas untuk memantau perubahan risiko ML dan jadwal cum-date.",
+      "alerts": {
+        "disclosure": "Keterbukaan",
+        "anomaly": "Anomali",
+        "dividend": "Dividen",
+        "riskShift": "Ubah Risiko"
+      }
+    },
+    "telegram": {
+      "title": "Hubungkan @ArthalaIDBot (Tautan Satu Klik)",
+      "subtitle": "Token sekali pakai berlaku 15 menit untuk menautkan akun Telegram Anda ke pengingat BEI otomatis.",
+      "connectedBadge": "Telegram Terhubung",
+      "notConnectedBadge": "Belum Terhubung",
+      "generateButton": "Buat Tautan Telegram Satu Klik",
+      "regenerating": "Membuat token...",
+      "openDeepLink": "Buka @ArthalaIDBot di Telegram",
+      "copyCommand": "Salin Perintah /start",
+      "copied": "Tersalin!",
+      "expiresIn": "Token berlaku {time} lagi",
+      "expiredNotice": "Token kedaluwarsa — buat tautan sekali pakai baru di bawah.",
+      "markLinkedDemo": "Simulasi Terhubung (Pratinjau)",
+      "steps": [
+        "Klik \"Buat Tautan Telegram Satu Klik\" untuk menerbitkan token sekali pakai 15 menit.",
+        "Tekan \"Buka @ArthalaIDBot di Telegram\" lalu tekan Mulai (Start) di aplikasi Telegram Anda.",
+        "Pengguna GRATIS menerima ringkasan harian EOD; pengguna PRO mendapat peringatan Kafka real-time instan."
+      ]
+    },
+    "calendar": {
+      "title": "Kalender Cum-Date Dividen BEI Mendatang",
+      "subtitle": "Pantau tanggal cum-date, ex-date, rasio payout, dan jadwal pembayaran dividen emiten BEI.",
+      "upcomingOnly": "Akan Datang",
+      "allRecords": "Semua Tanggal",
+      "watchlistOnly": "Hanya Watchlist Saya",
+      "filterPlaceholder": "Filter emiten...",
+      "cumCountdownToday": "Cum Hari Ini",
+      "cumCountdownFuture": "H-{days}",
+      "cumCountdownPast": "Lewat Ex-Date",
+      "emptyTitle": "Tidak ada jadwal dividen yang cocok",
+      "emptyBody": "Coba ubah ke Semua Tanggal atau bersihkan filter emiten/watchlist.",
+      "columns": {
+        "ticker": "Emiten",
+        "dps": "DPS",
+        "yield": "Yield",
+        "cumDate": "Cum-Date",
+        "exDate": "Ex-Date",
+        "paymentDate": "Tgl Bayar",
+        "payoutRatio": "Payout",
+        "risk": "Risiko ML"
+      }
+    },
     "freeTierTitle": "Paket Gratis",
     "freeTierPrice": "Rp0 / bulan",
     "freeTierFeatures": [
@@ -266,11 +348,11 @@
       "Peringatan Kafka instan real-time via @ArthalaIDBot",
       "Riwayat laporan kuartalan 5 tahun & pengingat jadwal dividen"
     ],
+    "qrisNote": "Pembayaran QRIS instan via GoPay, OVO, DANA, ShopeePay, BCA & Mandiri mobile.",
     "connectTelegramCta": "Hubungkan @ArthalaIDBot",
     "upgradeProCta": "Upgrade Pro via Mayar QRIS",
     "upgradeProPending": "Pembayaran QRIS (Segera Aktif)",
-    "calendarPreviewTitle": "Kalender Cum-Date Dividen BEI Mendatang",
-    "calendarPreviewDesc": "Didukung oleh endpoint GET /v1/dividends/calendar serta GET/POST/DELETE /v1/watchlist pada Task 4.4."
+    "upgradeProPendingNote": "Verifikasi merchant Mayar.id sedang berlangsung. Checkout QRIS langsung otomatis aktif segera setelah NEXT_PUBLIC_MAYAR_PRO_URL dikonfigurasi."
   },
   "statusPage": {
     "eyebrow": "Observabilitas Kualitas Data & MLOps Publik",

@@ -131,6 +131,8 @@
     "quickCompareLabel": "Compare",
     "compareSafe": "BBCA (Safe)",
     "compareRisk": "WSKT (High Risk FCA)",
+    "addToWatchlist": "Add to Watchlist",
+    "inWatchlist": "Watching",
     "notFoundTitle": "Ticker not found",
     "notFoundBody": "We could not find data for this IDX ticker symbol.",
     "boardLabel": "Board",
@@ -249,6 +251,86 @@
     "eyebrow": "Personal Monitoring & Cum-Date Calendar",
     "title": "Watchlist, Dividends & @ArthalaIDBot Alerts",
     "subtitle": "Track your Indonesian dividend stocks, monitor upcoming IDX cum-dates, and link your Telegram account for instant real-time anomaly alerts.",
+    "auth": {
+      "signedOutTitle": "Sign in to manage your personal IDX watchlist",
+      "signedOutBody": "Save your watched tickers, toggle disclosure/anomaly/dividend alerts, and generate a one-click linking token for @ArthalaIDBot.",
+      "tabLocal": "Investor Sign-In",
+      "tabJwt": "Live API Token (JWT)",
+      "emailLabel": "Email address",
+      "emailPlaceholder": "investor@arthala.id",
+      "nameLabel": "Full name",
+      "namePlaceholder": "Robit Al Hazmi",
+      "planPreviewLabel": "Workspace plan",
+      "jwtLabel": "Bearer Access Token (HS256 JWT)",
+      "jwtPlaceholder": "Paste JWT signed with API_JWT_SECRET...",
+      "signInButton": "Sign In & Open Watchlist",
+      "signOutButton": "Sign Out",
+      "signedInAs": "Signed in as",
+      "modeLive": "Synced with arthala-api",
+      "modeLocal": "Local Browser Workspace",
+      "invalidEmail": "Please enter a valid email address.",
+      "invalidJwt": "Please paste a non-empty Bearer JWT token."
+    },
+    "manager": {
+      "title": "Personal IDX Watchlist",
+      "quotaFree": "{count} / {limit} FREE tickers used",
+      "quotaPro": "{count} tickers • Unlimited PRO",
+      "addPlaceholder": "Add IDX ticker (e.g. BMRI, TLKM, UNTR)...",
+      "addButton": "Add",
+      "quickAddLabel": "Quick add",
+      "removeButton": "Remove",
+      "limitReachedBanner": "FREE plan watchlist limit reached (5 tickers). Remove a ticker or upgrade to Arthala ID Pro for unlimited tickers & real-time Kafka alerts.",
+      "emptyTitle": "Your watchlist is empty",
+      "emptyBody": "Add IDX blue-chips or dividend payers above to track ML risk shifts and upcoming cum-dates.",
+      "alerts": {
+        "disclosure": "Disclosures",
+        "anomaly": "Anomalies",
+        "dividend": "Dividends",
+        "riskShift": "Risk Shift"
+      }
+    },
+    "telegram": {
+      "title": "Connect @ArthalaIDBot (One-Click Linking)",
+      "subtitle": "Single-use 15-minute linking token binds your Telegram chat for automated IDX alerts.",
+      "connectedBadge": "Telegram Connected",
+      "notConnectedBadge": "Not Linked Yet",
+      "generateButton": "Generate One-Click Telegram Link",
+      "regenerating": "Generating token...",
+      "openDeepLink": "Open @ArthalaIDBot in Telegram",
+      "copyCommand": "Copy /start Command",
+      "copied": "Copied!",
+      "expiresIn": "Token expires in {time}",
+      "expiredNotice": "Token expired — generate a fresh single-use link below.",
+      "markLinkedDemo": "Simulate Linked (Preview)",
+      "steps": [
+        "Click \"Generate One-Click Telegram Link\" to issue a single-use 15-minute token.",
+        "Tap \"Open @ArthalaIDBot in Telegram\" and press Start in your Telegram app.",
+        "FREE users receive daily EOD digests; PRO users unlock instant real-time Kafka alerts."
+      ]
+    },
+    "calendar": {
+      "title": "Upcoming IDX Dividend Cum-Date Calendar",
+      "subtitle": "Track cum-dates, ex-dates, payout ratios, and payment schedules across IDX issuers.",
+      "upcomingOnly": "Upcoming Only",
+      "allRecords": "All Dates",
+      "watchlistOnly": "My Watchlist Only",
+      "filterPlaceholder": "Filter ticker...",
+      "cumCountdownToday": "Cum Today",
+      "cumCountdownFuture": "D-{days}",
+      "cumCountdownPast": "Ex-Passed",
+      "emptyTitle": "No matching dividend events",
+      "emptyBody": "Try switching to All Dates or clearing your ticker/watchlist filter.",
+      "columns": {
+        "ticker": "Ticker",
+        "dps": "DPS",
+        "yield": "Yield",
+        "cumDate": "Cum-Date",
+        "exDate": "Ex-Date",
+        "paymentDate": "Payment Date",
+        "payoutRatio": "Payout",
+        "risk": "ML Risk"
+      }
+    },
     "freeTierTitle": "Free Tier",
     "freeTierPrice": "Rp0 / month",
     "freeTierFeatures": [
@@ -266,11 +348,11 @@
       "Instant real-time Kafka alerts via @ArthalaIDBot",
       "5-year quarterly fundamental history & dividend calendar alerts"
     ],
+    "qrisNote": "Instant QRIS payment via GoPay, OVO, DANA, ShopeePay, BCA & Mandiri mobile.",
     "connectTelegramCta": "Connect @ArthalaIDBot",
     "upgradeProCta": "Upgrade Pro via Mayar QRIS",
     "upgradeProPending": "QRIS Checkout (Activating Soon)",
-    "calendarPreviewTitle": "Upcoming IDX Dividend Cum-Date Calendar",
-    "calendarPreviewDesc": "Powered by GET /v1/dividends/calendar and authenticated GET/POST/DELETE /v1/watchlist endpoints in Task 4.4."
+    "upgradeProPendingNote": "Mayar.id merchant verification is in progress. Live QRIS checkout activates automatically as soon as NEXT_PUBLIC_MAYAR_PRO_URL is set."
   },
   "statusPage": {
     "eyebrow": "Public Data Quality & MLOps Observability",

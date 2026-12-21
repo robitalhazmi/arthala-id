@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, Building2, RefreshCw } from "lucide-react";
+import { AlertCircle, ArrowLeft, Building2, RefreshCw, Star } from "lucide-react";
 
 import { RiskTierBadge } from "@/components/screener/RiskTierBadge";
 import { DividendHistoryCard } from "@/components/ticker/DividendHistoryCard";
@@ -23,12 +23,41 @@ import {
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { buildOfflineTickerDetail } from "@/lib/ticker/demoDetail";
 import { sortFinancialsChronological } from "@/lib/ticker/forensic";
+import {
+  canAddTickerToWatchlist,
+  createWatchlistItemFromDemo,
+} from "@/lib/watchlist/session";
+import {
+  setLocalWatchlistItems,
+  useLocalWatchlist,
+  useWebSession,
+} from "@/lib/watchlist/useWatchlistStore";
 
 export function TickerDeepDive({ symbol }: { symbol: string }) {
   const { locale, t } = useLocale();
   const normalized = normalizeTicker(symbol) || "BBCA";
+  const session = useWebSession();
+  const localWatchlist = useLocalWatchlist();
+  const isWatched = localWatchlist.some((item) => item.ticker === normalized);
   const [retryTick, setRetryTick] = useState(0);
   const [loading, setLoading] = useState(false);
+
+  function handleToggleTickerWatchlist() {
+    if (isWatched) {
+      setLocalWatchlistItems(
+        localWatchlist.filter((item) => item.ticker !== normalized),
+      );
+      return;
+    }
+    const tier = session?.planTier ?? "FREE";
+    const check = canAddTickerToWatchlist(localWatchlist, normalized, tier);
+    if (!check.allowed || check.reason === "duplicate") return;
+    const created = createWatchlistItemFromDemo(normalized);
+    if (!created) return;
+    setLocalWatchlistItems(
+      [...localWatchlist, created].sort((a, b) => a.ticker.localeCompare(b.ticker)),
+    );
+  }
 
   const [state, setState] = useState<{
     data: TickerDetailResponse;
@@ -236,13 +265,34 @@ export function TickerDeepDive({ symbol }: { symbol: string }) {
             </div>
           </div>
 
-          <div className="text-left font-mono tabular-nums sm:text-right">
-            <p className="text-2xl font-extrabold text-white sm:text-3xl">
-              {formatIdr(latest?.close_price, locale)}
-            </p>
-            <p className={`mt-0.5 text-sm font-bold ${changeClass}`}>
-              {formatPercent(dailyChange, locale, { signed: true })}
-            </p>
+          <div className="flex flex-col items-start gap-2 sm:items-end">
+            <div className="text-left font-mono tabular-nums sm:text-right">
+              <p className="text-2xl font-extrabold text-white sm:text-3xl">
+                {formatIdr(latest?.close_price, locale)}
+              </p>
+              <p className={`mt-0.5 text-sm font-bold ${changeClass}`}>
+                {formatPercent(dailyChange, locale, { signed: true })}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleTickerWatchlist}
+              aria-pressed={isWatched}
+              data-testid="ticker-watchlist-toggle"
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                isWatched
+                  ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300"
+                  : "border-slate-700 bg-slate-900 text-slate-200 hover:border-emerald-500/40 hover:text-emerald-300"
+              }`}
+            >
+              <Star
+                className={`h-3.5 w-3.5 ${isWatched ? "fill-emerald-400 text-emerald-400" : ""}`}
+                aria-hidden="true"
+              />
+              <span>
+                {isWatched ? t.tickerPage.inWatchlist : t.tickerPage.addToWatchlist}
+              </span>
+            </button>
           </div>
         </div>
 

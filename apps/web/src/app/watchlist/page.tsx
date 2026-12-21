@@ -1,5 +1,5 @@
-import { WatchlistShell } from "@/components/WatchlistShell";
+import { WatchlistWorkspace } from "@/components/watchlist/WatchlistWorkspace";
 
 export default function WatchlistPage() {
-  return <WatchlistShell />;
+  return <WatchlistWorkspace />;
 }
