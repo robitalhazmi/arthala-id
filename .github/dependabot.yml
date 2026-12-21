@@ -89,6 +89,14 @@ updates:
         patterns:
           - "next"
           - "eslint-config-next"
+      cloudflare-vinext:
+        patterns:
+          - "vinext"
+          - "@vinext/*"
+          - "@cloudflare/*"
+          - "cf"
+          - "vite"
+          - "@vitejs/*"
     ignore:
       # eslint-config-next 16.5.x declares peerOptional typescript ">=4.8.4 <6.1.0";
       # re-enable major TypeScript bumps once eslint-config-next supports TypeScript 7.
