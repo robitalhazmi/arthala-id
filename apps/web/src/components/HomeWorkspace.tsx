@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from "lucide-react";
 
+import { StockScreener } from "@/components/screener/StockScreener";
 import { arthalaApi, type SystemStatusResponse } from "@/lib/api";
 import { getPublicConfig } from "@/lib/config";
 import { normalizeTicker } from "@/lib/format";
@@ -219,21 +220,7 @@ export function HomeWorkspace() {
         </div>
       </section>
 
-      <section className="mx-auto max-w-7xl px-4 pb-12 sm:px-6 lg:px-8">
-        <div className="rounded-2xl border border-dashed border-emerald-500/35 bg-[#0c1424]/70 p-6 sm:p-8">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-bold text-white">{t.home.screenerShellTitle}</h2>
-              <p className="mt-1.5 max-w-3xl text-sm text-slate-300">
-                {t.home.screenerShellDescription}
-              </p>
-            </div>
-            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
-              {t.common.comingSoon}
-            </span>
-          </div>
-        </div>
-      </section>
+      <StockScreener />
 
       <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
         <h2 className="text-xs font-semibold tracking-wider text-slate-400 uppercase">
