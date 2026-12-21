@@ -75,7 +75,7 @@
 - [x] **4.3 Ticker Deep-Dive (`/ticker/[symbol]`):** Integrate **TradingView Lightweight Charts** (candlestick + volume), quarterly fundamental charts, Altman Z / Beneish M cards, and the Top-3 SHAP Explainability panel (EN/ID).
 - [x] **4.4 Personal Watchlist & Dividend Calendar (`/watchlist`):** Add user sign-in, watchlist toggle, upcoming cum-date calendar, `@ArthalaIDBot` one-click linking flow, and Mayar.id QRIS Pro upgrade CTA.
 - [x] **4.5 Public System Health Dashboard (`/status`):** Display live ETL freshness, quarantine counts, Kafka replay heartbeat, MLflow model version, and Evidently drift badge.
-- [ ] **4.6 Deploy Frontend:** Connect `apps/web` to Cloudflare Pages or Vercel Free Tier with custom/free subdomain and production `NEXT_PUBLIC_API_URL`.
+- [x] **4.6 Deploy Frontend:** Deployed `apps/web` to **Cloudflare Workers Free Tier** via `vinext` (`apps/web/cloudflare.config.ts`, `apps/web/vite.config.ts`, `.github/workflows/deploy_web.yml`) at **`https://arthala-id.robitalhazmi.workers.dev`** (`0 MiB` Coolify VPS RAM, Workers Logs/Traces/Issues enabled; ready to wire Coolify `sslip.io` `NEXT_PUBLIC_API_URL` in Task **5.1**).
 
 ---
 

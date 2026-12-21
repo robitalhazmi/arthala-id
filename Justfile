@@ -111,10 +111,15 @@ docker-build:
     docker build -f apps/api/Dockerfile -t arthala-api:local .
     docker build -f apps/worker/Dockerfile -t arthala-worker:local .
 
-# Validate Next.js frontend (lint, strict typecheck, unit tests, production build)
+# Validate Next.js frontend (lint, strict typecheck, unit tests, Next.js + Cloudflare Workers vinext builds)
 [group('quality')]
 web-check:
-    cd apps/web && npm run lint && npm run typecheck && npm test && npm run build
+    cd apps/web && npm run lint && npm run typecheck && npm test && npm run build && npm run build:vinext
+
+# Deploy apps/web to Cloudflare Workers Free Tier (requires `npx cf auth login` or CLOUDFLARE_API_TOKEN)
+[group('services')]
+web-deploy:
+    cd apps/web && npm run deploy:vinext
 
 # Run every Python + dbt + compose gate enforced by CI
 [group('quality')]

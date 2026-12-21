@@ -59,6 +59,8 @@ pipelines/dbt/.user.yml
 # ---------------------------------------------------------------------------
 node_modules/
 .next/
+.cloudflare/
+.vinext/
 out/
 .vercel/
 .wrangler/

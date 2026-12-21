@@ -144,14 +144,16 @@ just vps-audit
 3. Assign your API domain (e.g., `api.arthala.id` or Coolify `sslip.io` HTTPS URL for MVP) to the `arthala-api` service on port `8000` with health check `/health`.
 4. Add all production environment variables inside Coolify's Secrets tab and enable **Auto Deploy on push to `main`**.
 
-### Deploy Next.js Frontend (0 MiB VPS RAM)
-1. Connect your `arthala-id` GitHub repo to **Cloudflare Pages** (or **Vercel Free Tier**).
-2. Set Root Directory to `apps/web`.
-3. Set environment variables:
-   - `NEXT_PUBLIC_API_URL=https://api.<your-domain>`
-   - `NEXT_PUBLIC_MAYAR_PRO_URL=<your-mayar-payment-link>`
-   - `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=ArthalaIDBot`
-4. Deploy and confirm CORS on FastAPI allows your exact frontend origin.
+### Deploy Next.js Frontend (Cloudflare Workers via `vinext` — 0 MiB VPS RAM)
+1. `apps/web` is configured for **Cloudflare Workers Free Tier** via `vinext` (`apps/web/cloudflare.config.ts` + `apps/web/vite.config.ts`) and live at `https://arthala-id.robitalhazmi.workers.dev`.
+2. To redeploy manually from the terminal (or after updating `NEXT_PUBLIC_API_URL` once Task 5.1 deploys `arthala-api` on Coolify `sslip.io`):
+   ```bash
+   cd apps/web
+   npx cf auth login
+   NEXT_PUBLIC_API_URL=https://<your-coolify-api-domain> npm run deploy:vinext
+   ```
+3. For automatic deploys on push to `main` via `.github/workflows/deploy_web.yml`, add `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and repository variable `NEXT_PUBLIC_API_URL` (plus optional `NEXT_PUBLIC_MAYAR_PRO_URL` once KYC clears) in GitHub Settings -> Secrets and variables -> Actions.
+4. Confirm `API_CORS_ORIGINS` on FastAPI (`arthala-api`) includes `https://arthala-id.robitalhazmi.workers.dev`.
 
 ---
 

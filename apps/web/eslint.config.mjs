@@ -3,7 +3,15 @@ import nextTs from "eslint-config-next/typescript";
 
 const eslintConfig = [
   {
-    ignores: [".next/**", "out/**", "node_modules/**", "next-env.d.ts"],
+    ignores: [
+      ".next/**",
+      ".cloudflare/**",
+      ".vinext/**",
+      "dist/**",
+      "out/**",
+      "node_modules/**",
+      "next-env.d.ts",
+    ],
   },
   ...nextVitals,
   ...nextTs,
