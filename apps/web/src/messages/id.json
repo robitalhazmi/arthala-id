@@ -127,12 +127,123 @@
     "backToScreener": "Kembali ke Screener",
     "eyebrow": "Analisis Mendalam Emiten BEI",
     "subtitle": "Grafik candlestick & volume interaktif, tren laporan keuangan kuartalan, rasio solvabilitas forensik, serta 3 faktor risiko SHAP dwibahasa.",
-    "chartCardTitle": "Pergerakan Harga & Volume (TradingView Lightweight Charts)",
-    "chartCardDesc": "Didukung data historis OHLCV Silver Parquet melalui GET /v1/tickers/{symbol} (Task 4.3).",
-    "fundamentalsCardTitle": "Fundamental Kuartalan & Rasio Forensik",
-    "fundamentalsCardDesc": "Tren EPS tahunan, ROE, DER, Rasio Akrual, Altman Z-Score, dan Beneish M-Score.",
-    "shapCardTitle": "Skor Risiko Keuangan ML & 3 Faktor SHAP Utama",
-    "shapCardDesc": "Penjelasan otomatis yang ditampilkan secara dinamis sesuai bahasa pilihan Anda (EN / ID)."
+    "demoBanner": "Menampilkan data pratinjau offline karena arthala-api belum terhubung. Bandingkan BBCA (Aman) dan WSKT (Risiko Tinggi FCA) untuk melihat grafik, kartu forensik, dan penjelasan SHAP dwibahasa.",
+    "quickCompareLabel": "Bandingkan",
+    "compareSafe": "BBCA (Aman)",
+    "compareRisk": "WSKT (Risiko Tinggi FCA)",
+    "notFoundTitle": "Emiten tidak ditemukan",
+    "notFoundBody": "Kami tidak menemukan data untuk kode saham BEI tersebut.",
+    "boardLabel": "Papan",
+    "bankingAdjustedBadge": "Penyesuaian Sektor Bank BEI",
+    "notationsLabel": "Notasi Khusus BEI",
+    "metricsStrip": {
+      "marketCap": "Kapitalisasi",
+      "per": "PER (TTM)",
+      "pbv": "PBV",
+      "roe": "ROE",
+      "der": "DER",
+      "dividendYield": "Yield Dividen",
+      "ttmEps": "EPS TTM",
+      "revGrowth": "Pendapatan YoY",
+      "netIncGrowth": "Laba Bersih YoY"
+    },
+    "chart": {
+      "title": "Pergerakan Harga & Volume",
+      "subtitle": "TradingView Lightweight Charts • OHLCV Harian",
+      "open": "B",
+      "high": "T",
+      "low": "R",
+      "close": "P",
+      "volume": "Vol",
+      "noData": "Data historis harga OHLCV belum tersedia untuk emiten ini."
+    },
+    "forensic": {
+      "sectionTitle": "Solvabilitas Forensik & Kualitas Laba",
+      "altmanTitle": "Altman Z-Score",
+      "altmanFormula": "Z = 6,56 X₁ + 3,26 X₂ + 6,72 X₃ + 1,05 X₄ + 3,25",
+      "altmanZones": {
+        "safe": "Zona Aman (≥ 2,99)",
+        "grey": "Zona Abu-Abu (1,81 – 2,99)",
+        "distress": "Zona Tekanan (< 1,81)",
+        "bank_adjusted": "Disesuaikan Sektor Bank",
+        "unknown": "Tidak Tersedia"
+      },
+      "altmanBankNote": "Bank Indonesia memiliki leverage dana pihak ketiga secara struktural; Arthala ID memakai tolok ukur relatif sektor perbankan pada model LightGBM.",
+      "altmanCorpNote": "Nilai di bawah 1,81 menandakan tekanan solvabilitas neraca tinggi; di atas 2,99 menunjukkan bantalan keamanan kuat.",
+      "beneishTitle": "Beneish M-Score",
+      "beneishFormula": "Ambang anomali akuntansi 8 faktor: -1,78",
+      "beneishZones": {
+        "clean": "Bersih (≤ -1,78)",
+        "elevated": "Risiko Anomali (> -1,78)",
+        "unknown": "Tidak Tersedia"
+      },
+      "beneishNote": "Nilai lebih besar dari -1,78 menandakan risiko manipulasi laba atau pengakuan pendapatan agresif.",
+      "accrualsTitle": "Rasio Akrual Arus Kas",
+      "accrualsFormula": "(Laba Bersih − Arus Kas Operasi) / Total Aset",
+      "accrualsZones": {
+        "cash_backed": "Didukung Kas (≤ 0,00)",
+        "neutral": "Moderat (0,00 – 0,08)",
+        "high_accruals": "Akrual Tinggi (> 0,08)",
+        "unknown": "Tidak Tersedia"
+      },
+      "accrualsNote": "Akrual negatif atau mendekati nol menunjukkan laba bersih didukung arus kas operasi nyata."
+    },
+    "shap": {
+      "title": "Skor Risiko ML & 3 Faktor SHAP Utama",
+      "subtitle": "Atribusi risiko LightGBM TreeExplainer dalam Bahasa Inggris & Indonesia.",
+      "probabilityLabel": "Probabilitas Tekanan Keuangan",
+      "modelLabel": "Model",
+      "runLiveInference": "Jalankan Inferensi Langsung",
+      "runningInference": "Menghitung...",
+      "liveInferenceMeta": "Inferensi langsung: {ms} md ({source})",
+      "liveInferenceUnavailable": "POST /v1/predict/distress langsung membutuhkan arthala-api aktif.",
+      "topDriversTitle": "3 Faktor Penggerak Risiko SHAP",
+      "increasesRisk": "Meningkatkan Risiko",
+      "reducesRisk": "Menurunkan Risiko",
+      "impact": {
+        "high": "Dampak Tinggi",
+        "medium": "Dampak Sedang",
+        "low": "Dampak Rendah"
+      },
+      "empty": "Faktor atribusi SHAP belum tersedia untuk emiten ini."
+    },
+    "fundamentals": {
+      "title": "Fundamental Kuartalan & Konversi Kas",
+      "subtitle": "Laporan keuangan kuartalan BEI (IDR)",
+      "tabs": {
+        "revenueProfit": "Pendapatan & Laba Bersih",
+        "cashFlow": "Arus Kas Operasi vs Laba",
+        "eps": "EPS Kuartalan"
+      },
+      "legend": {
+        "revenue": "Pendapatan",
+        "netIncome": "Laba Bersih",
+        "operatingCf": "Arus Kas Operasi",
+        "eps": "EPS (IDR)"
+      },
+      "columns": {
+        "period": "Periode",
+        "revenue": "Pendapatan",
+        "netIncome": "Laba Bersih",
+        "operatingCf": "Arus Kas Operasi",
+        "equity": "Total Ekuitas",
+        "eps": "EPS"
+      },
+      "empty": "Riwayat laporan keuangan kuartalan belum tersedia untuk emiten ini."
+    },
+    "dividends": {
+      "title": "Riwayat Pembagian Dividen",
+      "subtitle": "Catatan historis cum-date dan pembayaran BEI",
+      "columns": {
+        "year": "Tahun",
+        "dps": "DPS",
+        "cumDate": "Cum-Date",
+        "exDate": "Ex-Date",
+        "paymentDate": "Tgl Bayar",
+        "payoutRatio": "Rasio Payout"
+      },
+      "empty": "Belum ada catatan dividen tunai terbaru untuk emiten ini."
+    }
   },
   "watchlistPage": {
     "eyebrow": "Pemantauan Pribadi & Kalender Cum-Date",

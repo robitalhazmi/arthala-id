@@ -72,7 +72,7 @@
 ## Phase 4: Bilingual Next.js Web App (Cloudflare Pages / Vercel)
 - [x] **4.1 Next.js App Bootstrap (`apps/web`):** Set up Next.js App Router, TypeScript, Tailwind CSS, bilingual `EN | ID` toggle (defaulting to `EN`), **Arthala ID by Robit Al Hazmi** branding/footer, and API client.
 - [x] **4.2 Public Stock Screener (`/`):** Build filter sidebar (Sector, PER, PBV, ROE, DER, Yield, Risk Tier), sortable data table, and responsive mobile cards.
-- [ ] **4.3 Ticker Deep-Dive (`/ticker/[symbol]`):** Integrate **TradingView Lightweight Charts** (candlestick + volume), quarterly fundamental charts, Altman Z / Beneish M cards, and the Top-3 SHAP Explainability panel (EN/ID).
+- [x] **4.3 Ticker Deep-Dive (`/ticker/[symbol]`):** Integrate **TradingView Lightweight Charts** (candlestick + volume), quarterly fundamental charts, Altman Z / Beneish M cards, and the Top-3 SHAP Explainability panel (EN/ID).
 - [ ] **4.4 Personal Watchlist & Dividend Calendar (`/watchlist`):** Add user sign-in, watchlist toggle, upcoming cum-date calendar, `@ArthalaIDBot` one-click linking flow, and Mayar.id QRIS Pro upgrade CTA.
 - [ ] **4.5 Public System Health Dashboard (`/status`):** Display live ETL freshness, quarantine counts, Kafka replay heartbeat, MLflow model version, and Evidently drift badge.
 - [ ] **4.6 Deploy Frontend:** Connect `apps/web` to Cloudflare Pages or Vercel Free Tier with custom/free subdomain and production `NEXT_PUBLIC_API_URL`.
