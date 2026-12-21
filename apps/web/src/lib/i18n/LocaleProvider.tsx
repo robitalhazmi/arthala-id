@@ -6,7 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
@@ -28,31 +28,64 @@ interface LocaleContextValue {
 
 const LocaleContext = createContext<LocaleContextValue | null>(null);
 
+const listeners = new Set<() => void>();
+let memoryLocale: Locale | null = null;
+
+function readClientLocale(): Locale {
+  try {
+    const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+    if (isSupportedLocale(saved)) {
+      return saved;
+    }
+  } catch {
+    // Fall back to in-memory preference if storage is restricted.
+  }
+  return memoryLocale ?? DEFAULT_LOCALE;
+}
+
+function getServerLocale(): Locale {
+  return DEFAULT_LOCALE;
+}
+
+function subscribeLocale(onStoreChange: () => void): () => void {
+  listeners.add(onStoreChange);
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === LOCALE_STORAGE_KEY) {
+      onStoreChange();
+    }
+  };
+  window.addEventListener("storage", handleStorage);
+  return () => {
+    listeners.delete(onStoreChange);
+    window.removeEventListener("storage", handleStorage);
+  };
+}
+
+function emitLocaleChange(): void {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
 export function LocaleProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>(DEFAULT_LOCALE);
+  const locale = useSyncExternalStore(
+    subscribeLocale,
+    readClientLocale,
+    getServerLocale,
+  );
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY);
-      if (isSupportedLocale(saved)) {
-        setLocaleState(saved);
-        document.documentElement.lang = saved;
-      } else {
-        document.documentElement.lang = DEFAULT_LOCALE;
-      }
-    } catch {
-      document.documentElement.lang = DEFAULT_LOCALE;
-    }
-  }, []);
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   const setLocale = useCallback((next: Locale) => {
-    setLocaleState(next);
-    document.documentElement.lang = next;
+    memoryLocale = next;
     try {
       window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
     } catch {
       // Ignore storage failures in restricted browser privacy modes.
     }
+    emitLocaleChange();
   }, []);
 
   const toggleLocale = useCallback(() => {
