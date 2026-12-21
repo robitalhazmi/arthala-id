@@ -84,3 +84,8 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "build(web)"
+    groups:
+      nextjs:
+        patterns:
+          - "next"
+          - "eslint-config-next"
