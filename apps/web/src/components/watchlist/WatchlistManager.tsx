@@ -10,7 +10,16 @@ import { formatIdr, formatPercent, normalizeTicker } from "@/lib/format";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import { FREE_WATCHLIST_LIMIT } from "@/lib/watchlist/session";
 
-const QUICK_ADD_SUGGESTIONS = ["BBCA", "BBRI", "BMRI", "ASII", "TLKM", "UNTR", "ADRO", "WSKT"] as const;
+const DEFAULT_QUICK_ADD_SUGGESTIONS = [
+  "BBCA",
+  "BBRI",
+  "BMRI",
+  "BBNI",
+  "ASII",
+  "TLKM",
+  "UNVR",
+  "WSKT",
+] as const;
 
 type AlertPrefKey =
   | "alert_on_disclosure"
@@ -24,6 +33,7 @@ interface WatchlistManagerProps {
   watchlistLimit: number | null;
   limitWarning: boolean;
   busy: boolean;
+  quickAddSuggestions?: readonly string[];
   onAddTicker: (ticker: string) => Promise<void>;
   onToggleAlert: (item: WatchlistItem, key: AlertPrefKey) => Promise<void>;
   onRemoveTicker: (ticker: string) => Promise<void>;
@@ -35,12 +45,17 @@ export function WatchlistManager({
   watchlistLimit,
   limitWarning,
   busy,
+  quickAddSuggestions,
   onAddTicker,
   onToggleAlert,
   onRemoveTicker,
 }: WatchlistManagerProps) {
   const { locale, t } = useLocale();
   const [tickerInput, setTickerInput] = useState("");
+  const suggestions =
+    quickAddSuggestions && quickAddSuggestions.length > 0
+      ? quickAddSuggestions
+      : DEFAULT_QUICK_ADD_SUGGESTIONS;
 
   const watchedSet = new Set(items.map((item) => item.ticker));
   const effectiveLimit = watchlistLimit ?? (planTier === "PRO" ? null : FREE_WATCHLIST_LIMIT);
@@ -140,7 +155,7 @@ export function WatchlistManager({
         <span className="text-[11px] font-medium text-slate-400">
           {t.watchlistPage.manager.quickAddLabel}:
         </span>
-        {QUICK_ADD_SUGGESTIONS.map((sym) => {
+        {suggestions.map((sym) => {
           const exists = watchedSet.has(sym);
           return (
             <button
