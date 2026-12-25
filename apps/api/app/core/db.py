@@ -13,6 +13,7 @@ import pyarrow.parquet as pq
 import structlog
 from botocore.config import Config as BotoConfig
 from botocore.exceptions import ClientError
+from psycopg import errors as pg_errors
 from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
@@ -20,6 +21,11 @@ from psycopg_pool import AsyncConnectionPool
 from apps.api.app.core.config import ApiSettings
 
 logger: structlog.stdlib.BoundLogger = structlog.get_logger(__name__)
+
+
+class EmailAlreadyExistsError(Exception):
+    """Raised when attempting to register an email that already exists in ``users``."""
+
 
 # Strict SQL ORDER BY allow-list to guarantee zero SQL injection across screener sorts.
 SCREENER_SORT_COLUMNS: dict[str, str] = {
@@ -113,6 +119,17 @@ class ApiRepositoryProtocol(Protocol):
     ) -> tuple[list[dict[str, Any]], int]: ...
 
     async def get_user_by_id(self, user_id: str) -> dict[str, Any] | None: ...
+
+    async def get_user_by_email(self, email: str) -> dict[str, Any] | None: ...
+
+    async def create_user(
+        self,
+        *,
+        email: str,
+        password_hash: str,
+        full_name: str | None = None,
+        preferred_lang: Literal["en", "id"] = "en",
+    ) -> dict[str, Any]: ...
 
     async def get_watchlist(self, user_id: str) -> list[dict[str, Any]]: ...
 
@@ -296,6 +313,43 @@ class PostgresApiRepository:
             min_size=self._settings.db_pool_min_size,
             max_size=self._settings.db_pool_max_size,
         )
+        await self._ensure_users_password_hash_column()
+
+    async def _ensure_users_password_hash_column(self) -> None:
+        """Idempotently ensure additive ``users.password_hash`` exists on older DBs."""
+        if self._pool is None:
+            return
+        try:
+            async with self._pool.connection() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(
+                        """
+                        SELECT 1 AS ok
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = 'users'
+                          AND column_name = 'password_hash';
+                        """
+                    )
+                    if await cur.fetchone() is not None:
+                        return
+                    await cur.execute(
+                        """
+                        SELECT 1 AS ok
+                        FROM information_schema.tables
+                        WHERE table_schema = 'public'
+                          AND table_name = 'users';
+                        """
+                    )
+                    if await cur.fetchone() is None:
+                        return
+                    await cur.execute(
+                        "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;"
+                    )
+                await conn.commit()
+            logger.info("api.users_password_hash_column_ensured")
+        except Exception as exc:
+            logger.warning("api.users_password_hash_column_check_failed", error=str(exc))
 
     async def close(self) -> None:
         """Close the async Postgres pool cleanly on shutdown."""
@@ -660,6 +714,73 @@ class PostgresApiRepository:
         except Exception as exc:
             logger.debug("api.get_user_by_id_failed", user_id=user_id, error=str(exc))
             return None
+
+    async def get_user_by_email(self, email: str) -> dict[str, Any] | None:
+        pool = self._require_pool()
+        normalized = email.strip().lower()
+        query = """
+            SELECT
+                id::text AS id,
+                email,
+                password_hash,
+                full_name,
+                preferred_lang,
+                telegram_chat_id,
+                plan_tier,
+                pro_expires_at
+            FROM users
+            WHERE LOWER(email) = LOWER(%s)
+            LIMIT 1;
+        """
+        async with pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(query, (normalized,))
+            row = await cur.fetchone()
+            return dict(row) if row is not None else None
+
+    async def create_user(
+        self,
+        *,
+        email: str,
+        password_hash: str,
+        full_name: str | None = None,
+        preferred_lang: Literal["en", "id"] = "en",
+    ) -> dict[str, Any]:
+        pool = self._require_pool()
+        normalized = email.strip().lower()
+        clean_name = full_name.strip() if full_name and full_name.strip() else None
+        insert_sql = """
+            INSERT INTO users (
+                email,
+                password_hash,
+                full_name,
+                preferred_lang,
+                plan_tier
+            )
+            VALUES (%s, %s, %s, %s, 'FREE')
+            RETURNING
+                id::text AS id,
+                email,
+                full_name,
+                preferred_lang,
+                telegram_chat_id,
+                plan_tier,
+                pro_expires_at;
+        """
+        try:
+            async with pool.connection() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(
+                        insert_sql,
+                        (normalized, password_hash, clean_name, preferred_lang),
+                    )
+                    row = await cur.fetchone()
+                await conn.commit()
+        except pg_errors.UniqueViolation as exc:
+            raise EmailAlreadyExistsError(normalized) from exc
+
+        if row is None:
+            raise RuntimeError("Failed to create user account")
+        return dict(row)
 
     async def get_watchlist(self, user_id: str) -> list[dict[str, Any]]:
         pool = self._require_pool()

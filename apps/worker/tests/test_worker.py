@@ -20,6 +20,7 @@ from cryptography.x509.oid import NameOID
 
 from apps.worker.worker.anomaly_rules import AlertRuleEngine
 from apps.worker.worker.config import WorkerSettings
+from apps.worker.worker.db import PostgresWorkerRepository
 from apps.worker.worker.kafka_consumer import (
     WORKER_KAFKA_CONNECTED,
     WORKER_KAFKA_RECONNECTS_TOTAL,
@@ -697,5 +698,114 @@ def test_kafka_backoff_supervisor_recovers_and_stops_promptly() -> None:
         assert idle_consumer.starts == 0
         assert idle_consumer.stops == 0
         assert WORKER_KAFKA_CONNECTED._value.get() == 0.0
+
+    asyncio.run(_run())
+
+
+def test_postgres_claim_telegram_link_token_validates_before_unbinding() -> None:
+    """Verify invalid/expired tokens roll back without unbinding an existing Telegram chat."""
+
+    class _FakeCursor:
+        def __init__(self, responses: list[dict[str, Any] | None]) -> None:
+            self._responses = list(responses)
+            self.executed: list[tuple[str, tuple[Any, ...]]] = []
+
+        async def __aenter__(self) -> _FakeCursor:
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            return None
+
+        async def execute(self, sql: str, params: tuple[Any, ...] = ()) -> None:
+            self.executed.append((sql.strip(), params))
+
+        async def fetchone(self) -> dict[str, Any] | None:
+            if not self._responses:
+                return None
+            return self._responses.pop(0)
+
+    class _FakeConn:
+        def __init__(self, cur: _FakeCursor) -> None:
+            self._cur = cur
+            self.committed = False
+            self.rolled_back = False
+
+        async def __aenter__(self) -> _FakeConn:
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            return None
+
+        def cursor(self) -> _FakeCursor:
+            return self._cur
+
+        async def commit(self) -> None:
+            self.committed = True
+
+        async def rollback(self) -> None:
+            self.rolled_back = True
+
+    class _FakePool:
+        def __init__(self, conn: _FakeConn) -> None:
+            self._conn = conn
+
+        def connection(self) -> _FakeConn:
+            return self._conn
+
+    async def _run() -> None:
+        repo = PostgresWorkerRepository(WorkerSettings(APP_ENV="ci"))
+
+        # 1. Blank token returns None immediately without touching the pool.
+        assert (
+            await repo.claim_telegram_link_token(
+                token="   ",
+                telegram_chat_id=1001,
+                ttl_seconds=900,
+            )
+            is None
+        )
+
+        # 2. Invalid/expired token returns None, rolls back, and NEVER runs unbind_sql.
+        cur_invalid = _FakeCursor([None])
+        conn_invalid = _FakeConn(cur_invalid)
+        repo._pool = _FakePool(conn_invalid)  # type: ignore[assignment]
+        claimed_invalid = await repo.claim_telegram_link_token(
+            token="bogus-token",
+            telegram_chat_id=1001,
+            ttl_seconds=900,
+        )
+        assert claimed_invalid is None
+        assert conn_invalid.rolled_back is True
+        assert conn_invalid.committed is False
+        assert len(cur_invalid.executed) == 1
+        assert "FOR UPDATE" in cur_invalid.executed[0][0]
+        assert not any("telegram_chat_id = NULL" in sql for sql, _ in cur_invalid.executed)
+
+        # 3. Valid unexpired token locks target, unbinds other accounts, claims, and commits.
+        expected_row = {
+            "id": PRO_USER_ID,
+            "email": "pro@arthala.id",
+            "full_name": "Pro Investor",
+            "preferred_lang": "id",
+            "telegram_chat_id": 1001,
+            "plan_tier": "PRO",
+            "pro_expires_at": None,
+        }
+        cur_valid = _FakeCursor([{"id": PRO_USER_ID}, expected_row])
+        conn_valid = _FakeConn(cur_valid)
+        repo._pool = _FakePool(conn_valid)  # type: ignore[assignment]
+        claimed_valid = await repo.claim_telegram_link_token(
+            token="fresh-valid-token",
+            telegram_chat_id=1001,
+            ttl_seconds=900,
+        )
+        assert claimed_valid == expected_row
+        assert conn_valid.committed is True
+        assert conn_valid.rolled_back is False
+        assert len(cur_valid.executed) == 3
+        assert "FOR UPDATE" in cur_valid.executed[0][0]
+        assert "telegram_chat_id = NULL" in cur_valid.executed[1][0]
+        assert cur_valid.executed[1][1] == (1001, PRO_USER_ID)
+        assert "telegram_link_token = NULL" in cur_valid.executed[2][0]
 
     asyncio.run(_run())

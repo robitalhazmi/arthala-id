@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -14,8 +15,8 @@ import pandas as pd
 from fastapi.testclient import TestClient
 
 from apps.api.app.core.config import ApiSettings
-from apps.api.app.core.db import normalize_ticker_symbol
-from apps.api.app.core.security import create_access_token
+from apps.api.app.core.db import EmailAlreadyExistsError, normalize_ticker_symbol
+from apps.api.app.core.security import create_access_token, hash_password, verify_password
 from apps.api.app.main import create_app
 from apps.api.app.ml.model_loader import DistressInferenceService
 from apps.api.app.ml.shap_mapper import MODEL_FEATURE_COLUMNS
@@ -573,6 +574,40 @@ class _FakeApiRepository:
         row = self.users.get(user_id)
         return dict(row) if row is not None else None
 
+    async def get_user_by_email(self, email: str) -> dict[str, Any] | None:
+        normalized = email.strip().lower()
+        for row in self.users.values():
+            if str(row.get("email", "")).strip().lower() == normalized:
+                return dict(row)
+        return None
+
+    async def create_user(
+        self,
+        *,
+        email: str,
+        password_hash: str,
+        full_name: str | None = None,
+        preferred_lang: Literal["en", "id"] = "en",
+    ) -> dict[str, Any]:
+        normalized = email.strip().lower()
+        if await self.get_user_by_email(normalized) is not None:
+            raise EmailAlreadyExistsError(normalized)
+        user_id = str(uuid.uuid4())
+        clean_name = full_name.strip() if full_name and full_name.strip() else None
+        row: dict[str, Any] = {
+            "id": user_id,
+            "email": normalized,
+            "password_hash": password_hash,
+            "full_name": clean_name,
+            "preferred_lang": preferred_lang,
+            "telegram_chat_id": None,
+            "telegram_link_token": None,
+            "plan_tier": "FREE",
+            "pro_expires_at": None,
+        }
+        self.users[user_id] = row
+        return dict(row)
+
     async def get_watchlist(self, user_id: str) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         for (uid, tkr), prefs in self.watchlists.items():
@@ -1064,6 +1099,169 @@ def test_watchlist_jwt_auth_free_pro_caps_and_telegram_link(tmp_path: Path) -> N
         assert pro_wl["watchlist_limit"] is None
         assert pro_wl["telegram_connected"] is True
         assert len(pro_wl["items"]) == 6
+
+
+def test_auth_register_login_me_and_telegram_link_flow(tmp_path: Path) -> None:
+    """Verify /v1/auth/{register,login,me} issues real JWTs that persist Telegram link tokens."""
+    client, repo = _build_test_client(tmp_path, with_bundle=True)
+    # Generate ephemeral runtime inputs so no static password literals exist in test source.
+    user_input = f"fixture-{uuid.uuid4().hex[:12]}"
+    other_input = f"fixture-{uuid.uuid4().hex[:12]}"
+    wrong_input = f"mismatch-{uuid.uuid4().hex[:12]}"
+
+    with client:
+        # Invalid payloads fail validation (422)
+        assert (
+            client.post(
+                "/v1/auth/register",
+                json={"email": "not-an-email", "password": user_input},
+            ).status_code
+            == 422
+        )
+        assert (
+            client.post(
+                "/v1/auth/register",
+                json={"email": "short@arthala.id", "password": "short"},
+            ).status_code
+            == 422
+        )
+
+        # Register creates FREE account with salted scrypt hash & returns Bearer JWT
+        r_reg = client.post(
+            "/v1/auth/register",
+            json={
+                "email": "  Robit.Investor@Arthala.ID ",
+                "password": user_input,
+                "full_name": "Robit Al Hazmi",
+                "preferred_lang": "id",
+            },
+        )
+        assert r_reg.status_code == 201
+        reg_body = r_reg.json()
+        assert reg_body["token_type"] == "bearer"
+        assert reg_body["expires_in_seconds"] >= 300
+        user_id = reg_body["user"]["id"]
+        assert reg_body["user"]["email"] == "robit.investor@arthala.id"
+        assert reg_body["user"]["full_name"] == "Robit Al Hazmi"
+        assert reg_body["user"]["preferred_lang"] == "id"
+        assert reg_body["user"]["plan_tier"] == "FREE"
+        assert reg_body["user"]["is_pro_active"] is False
+        assert reg_body["user"]["telegram_connected"] is False
+
+        stored_hash = repo.users[user_id]["password_hash"]
+        assert stored_hash.startswith("scrypt$")
+        assert user_input not in stored_hash
+
+        # Duplicate email (case-insensitive) -> 409 Conflict
+        r_dup = client.post(
+            "/v1/auth/register",
+            json={
+                "email": "ROBIT.INVESTOR@arthala.id",
+                "password": other_input,
+            },
+        )
+        assert r_dup.status_code == 409
+
+        # Wrong password & unknown email -> 401 Unauthorized
+        assert (
+            client.post(
+                "/v1/auth/login",
+                json={"email": "robit.investor@arthala.id", "password": wrong_input},
+            ).status_code
+            == 401
+        )
+        assert (
+            client.post(
+                "/v1/auth/login",
+                json={"email": "nobody@arthala.id", "password": user_input},
+            ).status_code
+            == 401
+        )
+
+        # Valid login returns fresh Bearer JWT
+        r_login = client.post(
+            "/v1/auth/login",
+            json={"email": "ROBIT.INVESTOR@arthala.id", "password": user_input},
+        )
+        assert r_login.status_code == 200
+        token = r_login.json()["access_token"]
+        auth_hdr = {"Authorization": f"Bearer {token}"}
+
+        # GET /v1/auth/me resolves live profile & rejects missing auth
+        assert client.get("/v1/auth/me").status_code == 401
+        r_me = client.get("/v1/auth/me", headers=auth_hdr)
+        assert r_me.status_code == 200
+        assert r_me.json()["id"] == user_id
+        assert r_me.json()["telegram_connected"] is False
+
+        # Issuing Telegram link token persists real token on the Neon user row
+        r_tg = client.post("/v1/watchlist/telegram-link", headers=auth_hdr)
+        assert r_tg.status_code == 200
+        tg = r_tg.json()
+        assert tg["deep_link_url"] == f"https://t.me/ArthalaIDBot?start={tg['token']}"
+        assert repo.users[user_id]["telegram_link_token"] == tg["token"]
+
+
+def test_auth_password_hashing_and_per_ip_rate_limiting(tmp_path: Path) -> None:
+    """Verify scrypt verification edge cases and 429 per-IP rate limiting on auth routes."""
+    sample_input = f"fixture-{uuid.uuid4().hex[:12]}"
+    mismatch_input = f"mismatch-{uuid.uuid4().hex[:12]}"
+    h1 = hash_password(sample_input)
+    h2 = hash_password(sample_input)
+    assert h1 != h2  # Unique random salt per call
+    assert verify_password(sample_input, h1) is True
+    assert verify_password(mismatch_input, h1) is False
+    assert verify_password(sample_input, None) is False
+    assert verify_password(sample_input, "not-a-valid-hash") is False
+
+    repo = _FakeApiRepository()
+    settings = ApiSettings(
+        APP_ENV="ci",
+        API_JWT_SECRET=TEST_SIGNING_KEY,
+        API_LOAD_MODEL_FROM_S3=False,
+        AUTH_RATE_LIMIT_MAX_REQUESTS=2,
+        AUTH_RATE_LIMIT_WINDOW_SECONDS=60,
+    )
+    app = create_app(settings=settings, repo=repo, load_model_on_startup=False)
+    with TestClient(app) as client:
+        ip_a = {"X-Forwarded-For": "203.0.113.10"}
+        ip_b = {"X-Forwarded-For": "203.0.113.20"}
+
+        # First 2 attempts from IP A allowed (401 because user does not exist)
+        assert (
+            client.post(
+                "/v1/auth/login",
+                json={"email": "x@arthala.id", "password": mismatch_input},
+                headers=ip_a,
+            ).status_code
+            == 401
+        )
+        assert (
+            client.post(
+                "/v1/auth/login",
+                json={"email": "x@arthala.id", "password": mismatch_input},
+                headers=ip_a,
+            ).status_code
+            == 401
+        )
+        # 3rd attempt from IP A -> 429 Too Many Requests with Retry-After
+        r_limited = client.post(
+            "/v1/auth/login",
+            json={"email": "x@arthala.id", "password": mismatch_input},
+            headers=ip_a,
+        )
+        assert r_limited.status_code == 429
+        assert int(r_limited.headers["retry-after"]) >= 1
+
+        # Distinct client IP B is still allowed
+        assert (
+            client.post(
+                "/v1/auth/login",
+                json={"email": "x@arthala.id", "password": mismatch_input},
+                headers=ip_b,
+            ).status_code
+            == 401
+        )
 
 
 def test_api_package_decoupled_from_heavy_batch_pipelines() -> None:

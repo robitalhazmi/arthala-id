@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from apps.api.app.ml.shap_mapper import ShapDriverExplanation
 
 RiskTier = Literal["SAFE", "WATCH", "HIGH_RISK"]
+_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class HealthResponse(BaseModel):
@@ -215,6 +217,60 @@ class PredictDistressResponse(BaseModel):
     model_source: str
     inference_ms: float
     banking_sector_adjusted: bool
+
+
+class AuthRegisterRequest(BaseModel):
+    """Request payload for ``POST /v1/auth/register`` (always creates ``FREE`` tier)."""
+
+    email: str = Field(min_length=5, max_length=254)
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str | None = Field(default=None, max_length=120)
+    preferred_lang: Literal["en", "id"] = "en"
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if not _EMAIL_PATTERN.match(normalized):
+            raise ValueError("Please provide a valid email address")
+        return normalized
+
+
+class AuthLoginRequest(BaseModel):
+    """Request payload for ``POST /v1/auth/login``."""
+
+    email: str = Field(min_length=5, max_length=254)
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if not _EMAIL_PATTERN.match(normalized):
+            raise ValueError("Please provide a valid email address")
+        return normalized
+
+
+class AuthUserProfile(BaseModel):
+    """Authenticated investor profile returned by ``/v1/auth/*``."""
+
+    id: str
+    email: str
+    full_name: str | None = None
+    preferred_lang: Literal["en", "id"] = "en"
+    plan_tier: Literal["FREE", "PRO"] = "FREE"
+    is_pro_active: bool = False
+    pro_expires_at: datetime | None = None
+    telegram_connected: bool = False
+
+
+class AuthTokenResponse(BaseModel):
+    """Issued HS256 Bearer JWT & investor profile from register/login."""
+
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"  # noqa: S105
+    expires_in_seconds: int
+    user: AuthUserProfile
 
 
 class WatchlistUpsertRequest(BaseModel):

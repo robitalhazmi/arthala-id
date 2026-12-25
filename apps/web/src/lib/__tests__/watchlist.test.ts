@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ScreenerItem } from "@/lib/api/types";
+import type { AuthTokenResponse, ScreenerItem } from "@/lib/api/types";
 import {
   buildOfflineDividendCalendar,
   daysUntilDate,
@@ -10,6 +10,7 @@ import {
   buildDefaultLocalWatchlist,
   buildMayarCheckoutUrl,
   canAddTickerToWatchlist,
+  createSessionFromAuthResponse,
   createWatchlistItemFromDemo,
   createWatchlistItemFromScreener,
   formatCountdownMmSs,
@@ -117,6 +118,34 @@ describe("watchlist quota, Mayar CTA, and Telegram countdown helpers", () => {
     const added = createWatchlistItemFromScreener("bbca.jk", liveMap);
     expect(added?.close_price).toBe(5950);
     expect(added?.dividend_yield_pct).toBe(6.0672);
+  });
+
+  it("maps AuthTokenResponse into a live JWT WebUserSession backed by arthala-api", () => {
+    const authRes: AuthTokenResponse = {
+      access_token: "eyJhbGciOiJIUzI1NiJ9.payload.sig",
+      token_type: "bearer",
+      expires_in_seconds: 604800,
+      user: {
+        id: "11111111-1111-1111-1111-111111111111",
+        email: "robit@arthala.id",
+        full_name: null,
+        preferred_lang: "en",
+        plan_tier: "FREE",
+        is_pro_active: false,
+        pro_expires_at: null,
+        telegram_connected: false,
+      },
+    };
+    const session = createSessionFromAuthResponse(authRes);
+    expect(session).toEqual({
+      mode: "jwt",
+      email: "robit@arthala.id",
+      fullName: "robit",
+      planTier: "FREE",
+      accessToken: "eyJhbGciOiJIUzI1NiJ9.payload.sig",
+      telegramConnected: false,
+      proExpiresAt: null,
+    });
   });
 });
 

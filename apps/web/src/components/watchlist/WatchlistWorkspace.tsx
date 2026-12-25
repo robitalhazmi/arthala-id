@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { LogOut, UserCheck } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, LogOut, UserCheck } from "lucide-react";
 
 import { DividendCalendarPanel } from "@/components/watchlist/DividendCalendarPanel";
 import { ProUpgradeCard } from "@/components/watchlist/ProUpgradeCard";
@@ -73,11 +73,13 @@ export function WatchlistWorkspace() {
     };
   }, []);
 
+  const sessionMode = session?.mode;
+  const sessionToken = session?.accessToken;
+
   useEffect(() => {
-    if (!session || session.mode !== "jwt" || !session.accessToken) {
+    if (sessionMode !== "jwt" || !sessionToken) {
       return;
     }
-    const token = session.accessToken;
     const controller = new AbortController();
     let cancelled = false;
 
@@ -85,7 +87,7 @@ export function WatchlistWorkspace() {
       setBusy(true);
       setSyncError(null);
       try {
-        const res = await arthalaApi.getWatchlist(token, {
+        const res = await arthalaApi.getWatchlist(sessionToken!, {
           signal: controller.signal,
         });
         if (!cancelled) {
@@ -94,7 +96,11 @@ export function WatchlistWorkspace() {
       } catch (err) {
         if (controller.signal.aborted || cancelled) return;
         setLiveData(null);
-        setSyncError(err instanceof Error ? err.message : "Failed to load watchlist");
+        if (err instanceof ArthalaApiError && err.status === 401) {
+          setSyncError(t.watchlistPage.auth.sessionExpiredNotice);
+        } else {
+          setSyncError(err instanceof Error ? err.message : "Failed to load watchlist");
+        }
       } finally {
         if (!cancelled) {
           setBusy(false);
@@ -107,7 +113,24 @@ export function WatchlistWorkspace() {
       cancelled = true;
       controller.abort();
     };
-  }, [session]);
+  }, [sessionMode, sessionToken, t.watchlistPage.auth.sessionExpiredNotice]);
+
+  const handleRefreshTelegramStatus = useCallback(async () => {
+    if (sessionMode !== "jwt" || !sessionToken) {
+      return;
+    }
+    setSyncError(null);
+    try {
+      const res = await arthalaApi.getWatchlist(sessionToken);
+      setLiveData(res);
+    } catch (err) {
+      if (err instanceof ArthalaApiError && err.status === 401) {
+        setSyncError(t.watchlistPage.auth.sessionExpiredNotice);
+      } else {
+        setSyncError(err instanceof Error ? err.message : "Failed to load watchlist");
+      }
+    }
+  }, [sessionMode, sessionToken, t.watchlistPage.auth.sessionExpiredNotice]);
 
   const liveScreenerMap = useMemo(() => {
     const map = new Map<string, ScreenerItem>();
@@ -289,11 +312,6 @@ export function WatchlistWorkspace() {
     setLocalWatchlistItems(hydratedLocalItems.filter((row) => row.ticker !== ticker));
   }
 
-  function handleMarkDemoLinked() {
-    if (!session) return;
-    setWebSession({ ...session, telegramConnected: true });
-  }
-
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
       {/* Page Header + Signed-In Account Strip */}
@@ -345,6 +363,30 @@ export function WatchlistWorkspace() {
         )}
       </header>
 
+      {effectiveSession && effectiveSession.mode === "local" && (
+        <div
+          data-testid="legacy-local-session-banner"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-amber-400"
+              aria-hidden="true"
+            />
+            <p className="leading-relaxed">
+              {t.watchlistPage.auth.legacyLocalSessionBanner}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="shrink-0 cursor-pointer rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300"
+          >
+            {t.watchlistPage.auth.switchToAccountButton}
+          </button>
+        </div>
+      )}
+
       {syncError && (
         <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
           {syncError}
@@ -372,7 +414,8 @@ export function WatchlistWorkspace() {
           <div className="min-w-0 lg:col-span-5">
             <TelegramConnectCard
               session={effectiveSession}
-              onMarkDemoLinked={handleMarkDemoLinked}
+              onRefreshStatus={handleRefreshTelegramStatus}
+              onSwitchToAccount={handleSignOut}
             />
           </div>
         </div>

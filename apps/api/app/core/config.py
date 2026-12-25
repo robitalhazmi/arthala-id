@@ -63,6 +63,24 @@ class ApiSettings(BaseSettings):
         alias="API_JWT_SECRET",
     )
     api_jwt_issuer: str = Field(default="arthala-id", alias="API_JWT_ISSUER")
+    api_jwt_expires_seconds: int = Field(
+        default=60 * 60 * 24 * 7,
+        ge=300,
+        le=60 * 60 * 24 * 30,
+        alias="API_JWT_EXPIRES_SECONDS",
+    )
+    auth_rate_limit_window_seconds: int = Field(
+        default=60,
+        ge=10,
+        le=3600,
+        alias="AUTH_RATE_LIMIT_WINDOW_SECONDS",
+    )
+    auth_rate_limit_max_requests: int = Field(
+        default=10,
+        ge=1,
+        le=200,
+        alias="AUTH_RATE_LIMIT_MAX_REQUESTS",
+    )
     telegram_bot_username: str = Field(
         default="ArthalaIDBot",
         alias="NEXT_PUBLIC_TELEGRAM_BOT_USERNAME",

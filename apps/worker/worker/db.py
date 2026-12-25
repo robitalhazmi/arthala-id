@@ -94,22 +94,38 @@ class PostgresWorkerRepository:
         telegram_chat_id: int,
         ttl_seconds: int,
     ) -> dict[str, Any] | None:
-        """Atomically claim a single-use, TTL-bounded ``telegram_link_token``."""
+        """Atomically claim a single-use, TTL-bounded ``telegram_link_token``.
+
+        Validates and row-locks the matching unexpired token *before* unbinding
+        ``telegram_chat_id`` from any previous account so an invalid or expired
+        ``/start <token>`` can never accidentally unlink an existing user.
+        """
+        cleaned_token = token.strip()
+        if not cleaned_token:
+            return None
+
         pool = self._require_pool()
+        find_sql = """
+            SELECT id::text AS id
+            FROM users
+            WHERE telegram_link_token = %s
+              AND updated_at >= NOW() - make_interval(secs => %s)
+            FOR UPDATE;
+        """
         unbind_sql = """
             UPDATE users
             SET telegram_chat_id = NULL,
                 updated_at = NOW()
             WHERE telegram_chat_id = %s
-              AND COALESCE(telegram_link_token, '') <> %s;
+              AND id <> %s::uuid;
         """
         claim_sql = """
             UPDATE users
             SET telegram_chat_id = %s,
                 telegram_link_token = NULL,
                 updated_at = NOW()
-            WHERE telegram_link_token = %s
-              AND updated_at >= NOW() - make_interval(secs => %s)
+            WHERE id = %s::uuid
+              AND telegram_link_token = %s
             RETURNING
                 id::text AS id,
                 email,
@@ -121,8 +137,14 @@ class PostgresWorkerRepository:
         """
         async with pool.connection() as conn:
             async with conn.cursor() as cur:
-                await cur.execute(unbind_sql, (telegram_chat_id, token))
-                await cur.execute(claim_sql, (telegram_chat_id, token, ttl_seconds))
+                await cur.execute(find_sql, (cleaned_token, ttl_seconds))
+                target = await cur.fetchone()
+                if target is None:
+                    await conn.rollback()
+                    return None
+                target_user_id = str(target["id"])
+                await cur.execute(unbind_sql, (telegram_chat_id, target_user_id))
+                await cur.execute(claim_sql, (telegram_chat_id, target_user_id, cleaned_token))
                 row = await cur.fetchone()
             await conn.commit()
         return dict(row) if row is not None else None

@@ -228,6 +228,36 @@ export interface PredictDistressResponse {
   banking_sector_adjusted: boolean;
 }
 
+export interface AuthRegisterRequest {
+  email: string;
+  password: string;
+  full_name?: string | null;
+  preferred_lang?: "en" | "id";
+}
+
+export interface AuthLoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface AuthUserProfile {
+  id: string;
+  email: string;
+  full_name: string | null;
+  preferred_lang: "en" | "id";
+  plan_tier: PlanTier;
+  is_pro_active: boolean;
+  pro_expires_at: string | null;
+  telegram_connected: boolean;
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  token_type: "bearer";
+  expires_in_seconds: number;
+  user: AuthUserProfile;
+}
+
 export interface WatchlistUpsertRequest {
   ticker: string;
   alert_on_disclosure?: boolean;
