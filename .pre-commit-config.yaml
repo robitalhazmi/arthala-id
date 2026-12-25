@@ -13,6 +13,7 @@ repos:
       - id: end-of-file-fixer
       - id: check-yaml
         args: [--allow-multiple-documents]
+        exclude: ^infra/k8s/helm/arthala-id/templates/
       - id: check-toml
       - id: check-json
       - id: check-merge-conflict

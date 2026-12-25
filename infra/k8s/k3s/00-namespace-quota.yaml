@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: arthala-id
+  labels:
+    app.kubernetes.io/part-of: arthala-id
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: arthala-id-quota
+  namespace: arthala-id
+spec:
+  hard:
+    requests.cpu: "2"
+    requests.memory: "1536Mi"
+    limits.cpu: "4"
+    limits.memory: "3072Mi"
+    pods: "12"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: arthala-id-limits
+  namespace: arthala-id
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: 500m
+        memory: 450Mi
+      defaultRequest:
+        cpu: 100m
+        memory: 128Mi

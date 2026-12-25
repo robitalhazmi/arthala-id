@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: arthala-config
+  namespace: arthala-id
+data:
+  APP_ENV: "prod"
+  LOG_LEVEL: "INFO"
+  R2_BUCKET: "arthala-lakehouse"
+  R2_REGION: "us-east-005"
+  MLFLOW_MODEL_NAME: "arthala-distress-lgbm"
+  API_LOAD_MODEL_FROM_S3: "true"
+  API_PRICE_CACHE_TTL_SECONDS: "900"
+  API_CORS_ORIGINS: "https://arthala-id.robitalhazmi.workers.dev"
+  DB_POOL_MIN_SIZE: "1"
+  DB_POOL_MAX_SIZE: "5"
+  NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: "ArthalaIDBot"
+  TELEGRAM_LINK_TOKEN_TTL_SECONDS: "900"
+  KAFKA_SECURITY_PROTOCOL: "SSL"
+  KAFKA_CONSUMER_GROUP: "arthala-worker"
+  KAFKA_TOPIC_TICKS: "idx.ticks.raw"
+  KAFKA_TOPIC_DISCLOSURES: "idx.disclosures.raw"
+  KAFKA_TOPIC_ALERTS: "alerts.dispatch"
+  KAFKA_TOPIC_SUBSCRIPTIONS: "user.subscription.updated"
+  WORKER_DB_POOL_MIN_SIZE: "1"
+  WORKER_DB_POOL_MAX_SIZE: "3"
+  WORKER_PUBLISH_ALERT_AUDIT: "true"
+  WORKER_KAFKA_RECONNECT_INITIAL_SECONDS: "5.0"
+  WORKER_KAFKA_RECONNECT_MAX_SECONDS: "60.0"
+  WORKER_ANOMALY_PRICE_SPIKE_PCT: "5.0"
+  WORKER_ANOMALY_VOLUME_SPIKE_RATIO: "2.5"
+  WORKER_ALERT_DEDUP_TTL_SECONDS: "3600"
+  WORKER_METRICS_PORT: "9101"
+  MALLOC_ARENA_MAX: "2"
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"

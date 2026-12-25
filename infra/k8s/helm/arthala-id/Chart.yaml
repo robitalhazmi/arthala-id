@@ -1,0 +1,20 @@
+apiVersion: v2
+name: arthala-id
+description: >-
+  Arthala ID (by Robit Al Hazmi) — Production Kubernetes / k3s Helm chart for
+  arthala-api (FastAPI + LightGBM/SHAP) and arthala-worker (async Kafka + @ArthalaIDBot)
+  with HorizontalPodAutoscaler, PodDisruptionBudget, and Namespace ResourceQuota.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/robitalhazmi/arthala-id
+maintainers:
+  - name: Robit Al Hazmi
+    url: https://github.com/robitalhazmi
+keywords:
+  - idx
+  - fintech
+  - mlops
+  - fastapi
+  - kafka
+  - lightgbm

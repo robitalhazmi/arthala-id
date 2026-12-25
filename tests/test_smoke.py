@@ -13,6 +13,7 @@ PACKAGES: tuple[str, ...] = (
     "apps.worker",
     "apps.worker.worker",
     "pipelines",
+    "pipelines.airflow",
     "pipelines.ingestion",
     "pipelines.ml",
     "pipelines.replay",
