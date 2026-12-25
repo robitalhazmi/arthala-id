@@ -12,6 +12,7 @@ import {
   arthalaApi,
   ArthalaApiError,
   type PlanTier,
+  type ScreenerItem,
   type WatchlistItem,
   type WatchlistResponse,
 } from "@/lib/api";
@@ -19,8 +20,9 @@ import { normalizeTicker } from "@/lib/format";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import {
   canAddTickerToWatchlist,
-  createWatchlistItemFromDemo,
+  createWatchlistItemFromScreener,
   FREE_WATCHLIST_LIMIT,
+  hydrateWatchlistItemsWithScreener,
   type WebUserSession,
 } from "@/lib/watchlist/session";
 import {
@@ -36,9 +38,40 @@ export function WatchlistWorkspace() {
   const localItems = useLocalWatchlist();
 
   const [liveData, setLiveData] = useState<WatchlistResponse | null>(null);
+  const [liveScreenerItems, setLiveScreenerItems] = useState<ScreenerItem[]>([]);
   const [limitWarning, setLimitWarning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
+
+    async function loadLiveScreenerSnapshot() {
+      try {
+        const res = await arthalaApi.getScreener(
+          {
+            page: 1,
+            page_size: 100,
+            sort_by: "market_cap_idr",
+            sort_dir: "desc",
+          },
+          { signal: controller.signal },
+        );
+        if (!cancelled && res.items.length > 0) {
+          setLiveScreenerItems(res.items);
+        }
+      } catch {
+        // Offline / preview fallback: keep demo snapshot values on local watchlist rows.
+      }
+    }
+
+    void loadLiveScreenerSnapshot();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (!session || session.mode !== "jwt" || !session.accessToken) {
@@ -76,8 +109,29 @@ export function WatchlistWorkspace() {
     };
   }, [session]);
 
+  const liveScreenerMap = useMemo(() => {
+    const map = new Map<string, ScreenerItem>();
+    for (const row of liveScreenerItems) {
+      map.set(normalizeTicker(row.ticker), row);
+    }
+    return map;
+  }, [liveScreenerItems]);
+
+  const hydratedLocalItems = useMemo(
+    () => hydrateWatchlistItemsWithScreener(localItems, liveScreenerItems),
+    [localItems, liveScreenerItems],
+  );
+
+  const quickAddTickers = useMemo(
+    () =>
+      liveScreenerItems.length > 0
+        ? liveScreenerItems.slice(0, 8).map((row) => row.ticker)
+        : undefined,
+    [liveScreenerItems],
+  );
+
   const isLiveMode = session?.mode === "jwt" && liveData !== null;
-  const activeItems: WatchlistItem[] = isLiveMode ? liveData.items : localItems;
+  const activeItems: WatchlistItem[] = isLiveMode ? liveData.items : hydratedLocalItems;
   const activePlanTier: PlanTier = isLiveMode
     ? liveData.plan_tier
     : (session?.planTier ?? "FREE");
@@ -159,9 +213,9 @@ export function WatchlistWorkspace() {
     }
     if (check.reason === "duplicate") return;
 
-    const created = createWatchlistItemFromDemo(ticker);
+    const created = createWatchlistItemFromScreener(ticker, liveScreenerMap);
     if (!created) return;
-    const next = [...localItems, created].sort((a, b) =>
+    const next = [...hydratedLocalItems, created].sort((a, b) =>
       a.ticker.localeCompare(b.ticker),
     );
     setLocalWatchlistItems(next);
@@ -207,7 +261,7 @@ export function WatchlistWorkspace() {
     }
 
     setLocalWatchlistItems(
-      localItems.map((row) => (row.ticker === item.ticker ? updated : row)),
+      hydratedLocalItems.map((row) => (row.ticker === item.ticker ? updated : row)),
     );
   }
 
@@ -232,7 +286,7 @@ export function WatchlistWorkspace() {
       return;
     }
 
-    setLocalWatchlistItems(localItems.filter((row) => row.ticker !== ticker));
+    setLocalWatchlistItems(hydratedLocalItems.filter((row) => row.ticker !== ticker));
   }
 
   function handleMarkDemoLinked() {
@@ -309,6 +363,7 @@ export function WatchlistWorkspace() {
               watchlistLimit={activeLimit}
               limitWarning={limitWarning}
               busy={busy}
+              quickAddSuggestions={quickAddTickers}
               onAddTicker={handleAddTicker}
               onToggleAlert={handleToggleAlert}
               onRemoveTicker={handleRemoveTicker}

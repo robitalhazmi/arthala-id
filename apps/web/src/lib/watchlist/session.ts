@@ -1,4 +1,9 @@
-import type { PlanTier, WatchlistItem, WatchlistUpsertRequest } from "@/lib/api/types";
+import type {
+  PlanTier,
+  ScreenerItem,
+  WatchlistItem,
+  WatchlistUpsertRequest,
+} from "@/lib/api/types";
 import { normalizeTicker } from "@/lib/format";
 import { OFFLINE_DEMO_SCREENER_ITEMS } from "@/lib/screener/demoData";
 
@@ -34,13 +39,16 @@ export function buildMayarCheckoutUrl(
   }
 }
 
-export function createWatchlistItemFromDemo(
+export function createWatchlistItemFromScreener(
   rawTicker: string,
+  screenerByTicker?: ReadonlyMap<string, ScreenerItem>,
   prefs?: Partial<Omit<WatchlistUpsertRequest, "ticker">>,
 ): WatchlistItem | null {
   const ticker = normalizeTicker(rawTicker);
   if (!ticker || ticker.length < 2) return null;
-  const matched = OFFLINE_DEMO_SCREENER_ITEMS.find((row) => row.ticker === ticker);
+  const matched =
+    screenerByTicker?.get(ticker) ??
+    OFFLINE_DEMO_SCREENER_ITEMS.find((row) => row.ticker === ticker);
 
   return {
     ticker,
@@ -58,6 +66,50 @@ export function createWatchlistItemFromDemo(
     distress_prob: matched?.distress_prob ?? null,
     risk_tier: matched?.risk_tier ?? null,
   };
+}
+
+export function createWatchlistItemFromDemo(
+  rawTicker: string,
+  prefs?: Partial<Omit<WatchlistUpsertRequest, "ticker">>,
+): WatchlistItem | null {
+  return createWatchlistItemFromScreener(rawTicker, undefined, prefs);
+}
+
+/**
+ * Overlay live `/v1/screener` market & ML fields onto locally stored watchlist items
+ * while preserving user alert toggle preferences and creation timestamps.
+ */
+export function hydrateWatchlistItemsWithScreener(
+  items: readonly WatchlistItem[],
+  screenerItems: readonly ScreenerItem[],
+): WatchlistItem[] {
+  if (items.length === 0 || screenerItems.length === 0) {
+    return [...items];
+  }
+  const byTicker = new Map<string, ScreenerItem>();
+  for (const row of screenerItems) {
+    const norm = normalizeTicker(row.ticker);
+    if (norm) {
+      byTicker.set(norm, row);
+    }
+  }
+  return items.map((item) => {
+    const live = byTicker.get(normalizeTicker(item.ticker));
+    if (!live) {
+      return item;
+    }
+    return {
+      ...item,
+      company_name: live.company_name,
+      sector: live.sector ?? item.sector,
+      as_of_date: live.as_of_date,
+      close_price: live.close_price,
+      daily_change_pct: live.daily_change_pct,
+      dividend_yield_pct: live.dividend_yield_pct,
+      distress_prob: live.distress_prob,
+      risk_tier: live.risk_tier,
+    };
+  });
 }
 
 export const DEFAULT_LOCAL_WATCHLIST_TICKERS = ["BBCA", "BBRI", "ASII"] as const;

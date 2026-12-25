@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { ScreenerItem } from "@/lib/api/types";
 import {
   buildOfflineDividendCalendar,
   daysUntilDate,
@@ -10,8 +11,10 @@ import {
   buildMayarCheckoutUrl,
   canAddTickerToWatchlist,
   createWatchlistItemFromDemo,
+  createWatchlistItemFromScreener,
   formatCountdownMmSs,
   FREE_WATCHLIST_LIMIT,
+  hydrateWatchlistItemsWithScreener,
 } from "@/lib/watchlist/session";
 
 describe("watchlist quota, Mayar CTA, and Telegram countdown helpers", () => {
@@ -56,6 +59,64 @@ describe("watchlist quota, Mayar CTA, and Telegram countdown helpers", () => {
     expect(formatCountdownMmSs(65)).toBe("01:05");
     expect(formatCountdownMmSs(0)).toBe("00:00");
     expect(formatCountdownMmSs(-10)).toBe("00:00");
+  });
+
+  it("hydrates stale local watchlist items with live screener prices while keeping alert toggles", () => {
+    const staleLocal = buildDefaultLocalWatchlist().map((item) =>
+      item.ticker === "BBCA"
+        ? { ...item, alert_on_anomaly: false, alert_on_dividend: false }
+        : item,
+    );
+    const liveScreener: ScreenerItem[] = [
+      {
+        ticker: "BBCA",
+        company_name: "PT Bank Central Asia Tbk",
+        sector: "Financials",
+        sub_sector: "Banks",
+        listing_board: "Main",
+        special_notations: [],
+        as_of_date: "2026-12-23",
+        close_price: 5950,
+        daily_change_pct: -0.4184,
+        volume: 97_035_900,
+        market_cap_idr: 730_906_463_326_604,
+        ttm_eps: 490.7772,
+        per_ttm: 12.1236,
+        pbv: 2.5789,
+        roe_pct: 21.2716,
+        der: 4.791,
+        rev_growth_yoy_pct: null,
+        net_inc_growth_yoy_pct: null,
+        dividend_yield_pct: 6.0672,
+        altman_z_score: 6.3779,
+        beneish_m_score: -2.4631,
+        distress_prob: 0.00814,
+        risk_tier: "SAFE",
+        model_version: "arthala-distress-lgbm-v2",
+      },
+    ];
+
+    const hydrated = hydrateWatchlistItemsWithScreener(staleLocal, liveScreener);
+    const bbca = hydrated.find((i) => i.ticker === "BBCA");
+    const bbri = hydrated.find((i) => i.ticker === "BBRI");
+
+    expect(bbca?.close_price).toBe(5950);
+    expect(bbca?.daily_change_pct).toBe(-0.4184);
+    expect(bbca?.dividend_yield_pct).toBe(6.0672);
+    expect(bbca?.distress_prob).toBe(0.00814);
+    expect(bbca?.as_of_date).toBe("2026-12-23");
+    // Alert toggles and created_at must be preserved across hydration
+    expect(bbca?.alert_on_anomaly).toBe(false);
+    expect(bbca?.alert_on_dividend).toBe(false);
+    expect(bbca?.alert_on_disclosure).toBe(true);
+    // Unmatched ticker retains existing local fields without crashing
+    expect(bbri?.close_price).toBe(4850);
+
+    // Direct creation prefers live screener snapshot over offline demo data
+    const liveMap = new Map(liveScreener.map((r) => [r.ticker, r]));
+    const added = createWatchlistItemFromScreener("bbca.jk", liveMap);
+    expect(added?.close_price).toBe(5950);
+    expect(added?.dividend_yield_pct).toBe(6.0672);
   });
 });
 
