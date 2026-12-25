@@ -88,7 +88,7 @@
   - [x] Write Terraform configs (`infra/terraform/`) documenting Cloudflare R2, Neon, and Aiven resources.
   - [x] Write Helm / k3s manifests (`infra/k8s/`) with HPA and resource quotas for `arthala-api` and `arthala-worker`.
   - [x] Add portable Airflow DAGs (`pipelines/airflow/`) mirroring the GitHub Actions ETL/ML orchestration.
-- [ ] **5.4 Portfolio Polish:** Write a crisp `README.md` for **Arthala ID by Robit Al Hazmi** featuring Mermaid architecture diagram, live links, Engineering Traceability Matrix, screenshots, and a 3-minute demo video/GIF.
+- [x] **5.4 Portfolio Polish:** Write a crisp `README.md` for **Arthala ID by Robit Al Hazmi** featuring Mermaid architecture diagram, live links, Engineering Traceability Matrix, screenshots, and a 3-minute demo video/GIF (`README.md`, `docs/assets/{arthala-id-demo.gif,screener-desktop.png,ticker-bbca-desktop.png,watchlist-telegram-desktop.png,status-id-desktop.png}`).
 
 ---
 
