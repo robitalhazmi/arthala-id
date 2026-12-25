@@ -61,10 +61,15 @@ db-init:
 cloud-check env="local":
     uv run python -m pipelines.ingestion.cloud_bootstrap --env {{ env }} --ensure-bucket
 
-# Audit Coolify 1 vCPU / 2 GB VPS memory caps, swap, and dashboard health (Task 0.5)
+# Audit Coolify 1 vCPU / 2 GB VPS memory caps, swap, and dashboard health (Task 0.5 / 5.1)
 [group('quality')]
 vps-audit:
-    uv run python -m pipelines.ingestion.vps_audit
+    uv run python -m pipelines.ingestion.vps_audit --compose-file infra/coolify/docker-compose.prod.yml
+
+# Verify deployed Coolify HTTPS API endpoints, CORS, and concurrent load (Task 5.1)
+[group('quality')]
+prod-verify api_url:
+    bash infra/coolify/verify-prod.sh {{ api_url }}
 
 # Open a psql shell on LOCAL Postgres
 [group('sandbox')]

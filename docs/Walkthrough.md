@@ -136,13 +136,18 @@ just vps-audit
 ```
 
 ### Deploy Backend Services via Coolify
-1. In Coolify, create a new Project **Arthala ID** -> **Production** -> Add Resource -> **Docker Compose** linked to your `arthala-id` GitHub repo pointing to `infra/coolify/docker-compose.prod.yml`.
-2. Ensure memory caps are enforced in `docker-compose.prod.yml`:
-   - `arthala-api`: `mem_limit: 450m`, `--workers 1` on Uvicorn.
-   - `arthala-worker`: `mem_limit: 250m`.
-   - `grafana-alloy`: `mem_limit: 100m`.
-3. Assign your API domain (e.g., `api.arthala.id` or Coolify `sslip.io` HTTPS URL for MVP) to the `arthala-api` service on port `8000` with health check `/health`.
-4. Add all production environment variables inside Coolify's Secrets tab and enable **Auto Deploy on push to `main`**.
+1. In Coolify, create a new Project **Arthala ID** -> **Production** -> Add Resource -> **Public/Private GitHub Repository (Docker Compose)** linked to `robitalhazmi/arthala-id` (`main` branch) with Docker Compose Location set to `/infra/coolify/docker-compose.prod.yml`.
+2. Memory caps and single-worker limits are enforced in `infra/coolify/docker-compose.prod.yml`:
+   - `arthala-api`: `mem_limit: 450m`, `--workers 1` on Uvicorn, `expose: ["8000"]`.
+   - `arthala-worker`: `mem_limit: 250m`, `expose: ["9101"]` (internal metrics only).
+   - `grafana-alloy`: `mem_limit: 100m`, `GOMEMLIMIT=75MiB`, scraping both services' `/metrics`.
+3. Coolify detects `SERVICE_FQDN_ARTHALA_API_8000` on `arthala-api` and attaches Traefik HTTPS automatically (either a free `sslip.io` HTTPS URL for MVP or your custom `https://api.arthala.id`) with zero-downtime `/health` checks.
+4. Paste all production secrets from your untracked `.env.prod` into Coolify's **Environment Variables** tab (ensuring `API_CORS_ORIGINS=https://arthala-id.robitalhazmi.workers.dev` and a strong random `API_JWT_SECRET`), then click **Deploy** and enable **Auto Deploy on push to `main`**.
+5. Verify Traefik HTTPS, CORS, concurrent load, and the `< 1.1 GB` VPS RAM budget directly on the VPS:
+   ```bash
+   CHECK_VPS_RAM=1 bash infra/coolify/verify-prod.sh https://<your-coolify-api-domain>
+   uv run python -m pipelines.ingestion.vps_audit --require-swap --require-ram-budget
+   ```
 
 ### Deploy Next.js Frontend (Cloudflare Workers via `vinext` — 0 MiB VPS RAM)
 1. `apps/web` is configured for **Cloudflare Workers Free Tier** via `vinext` (`apps/web/cloudflare.config.ts` + `apps/web/vite.config.ts`) and live at `https://arthala-id.robitalhazmi.workers.dev`.

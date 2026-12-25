@@ -35,6 +35,7 @@ SERVICE_MEM_CAP_MIB: dict[str, int] = {
 }
 TOTAL_VPS_CONTAINER_BUDGET_MIB = 800
 MIN_EXPECTED_SWAP_MIB = 1900
+MAX_VPS_USED_RAM_MIB = 1126  # 1.1 GiB under-load VPS guardrail (Task 5.1)
 
 FORBIDDEN_IMAGE_PATTERNS: tuple[str, ...] = (
     "spark",
@@ -82,6 +83,8 @@ class VpsAuditReport:
 
     swap_ok: bool
     swap_total_mib: int
+    ram_ok: bool
+    ram_used_mib: int
     compose_ok: bool
     total_allocated_mib: int
     headroom_mib: int
@@ -112,18 +115,33 @@ def parse_mem_limit_mib(raw_limit: str | int | float) -> int:
 
 def parse_meminfo_swap_mib(meminfo_text: str) -> tuple[int, int]:
     """Extract ``(MemTotal_MiB, SwapTotal_MiB)`` from Linux ``/proc/meminfo`` content."""
+    mem_total_mib, _, swap_total_mib = parse_meminfo_memory_mib(meminfo_text)
+    return mem_total_mib, swap_total_mib
+
+
+def parse_meminfo_memory_mib(meminfo_text: str) -> tuple[int, int, int]:
+    """Extract ``(MemTotal_MiB, MemUsed_MiB, SwapTotal_MiB)`` from ``/proc/meminfo``."""
     mem_kib = 0
+    mem_avail_kib: int | None = None
+    mem_free_kib = 0
     swap_kib = 0
     for line in meminfo_text.splitlines():
+        parts = line.split()
+        if len(parts) < 2 or not parts[1].isdigit():
+            continue
+        val = int(parts[1])
         if line.startswith("MemTotal:"):
-            parts = line.split()
-            if len(parts) >= 2 and parts[1].isdigit():
-                mem_kib = int(parts[1])
+            mem_kib = val
+        elif line.startswith("MemAvailable:"):
+            mem_avail_kib = val
+        elif line.startswith("MemFree:"):
+            mem_free_kib = val
         elif line.startswith("SwapTotal:"):
-            parts = line.split()
-            if len(parts) >= 2 and parts[1].isdigit():
-                swap_kib = int(parts[1])
-    return mem_kib // 1024, swap_kib // 1024
+            swap_kib = val
+
+    avail_kib = mem_avail_kib if mem_avail_kib is not None else mem_free_kib
+    used_kib = max(0, mem_kib - avail_kib)
+    return mem_kib // 1024, used_kib // 1024, swap_kib // 1024
 
 
 def audit_coolify_compose_spec(compose_data: dict[str, Any]) -> tuple[bool, int, list[str]]:
@@ -186,6 +204,12 @@ def audit_coolify_compose_spec(compose_data: dict[str, Any]) -> tuple[bool, int,
                 violations.append(
                     "arthala-api must use '--workers 1' so ML artifacts load once in RAM"
                 )
+            raw_ports = svc_cfg.get("ports")
+            if isinstance(raw_ports, list) and raw_ports:
+                violations.append(
+                    "arthala-api must use 'expose' behind Coolify Traefik HTTPS "
+                    "rather than raw host 'ports'"
+                )
 
     if total_mib > TOTAL_VPS_CONTAINER_BUDGET_MIB:
         violations.append(
@@ -236,6 +260,8 @@ def run_vps_audit(
     meminfo_text: str | None = None,
     compose_path: Path | None = None,
     require_swap: bool = False,
+    require_ram_budget: bool = False,
+    max_used_ram_mib: int = MAX_VPS_USED_RAM_MIB,
     settings: CoolifyVpsSettings | None = None,
     http_client: httpx.Client | None = None,
 ) -> VpsAuditReport:
@@ -249,11 +275,16 @@ def run_vps_audit(
     else:
         raw_meminfo = meminfo_text
 
-    _, swap_total_mib = parse_meminfo_swap_mib(raw_meminfo)
+    _, ram_used_mib, swap_total_mib = parse_meminfo_memory_mib(raw_meminfo)
     swap_ok = swap_total_mib >= MIN_EXPECTED_SWAP_MIB
+    ram_ok = ram_used_mib < max_used_ram_mib
     if require_swap and not swap_ok:
         violations.append(
             f"Active swap {swap_total_mib} MiB is below required {MIN_EXPECTED_SWAP_MIB} MiB (2 GB)"
+        )
+    if require_ram_budget and not ram_ok:
+        violations.append(
+            f"Host RAM used {ram_used_mib} MiB exceeds budget < {max_used_ram_mib} MiB (1.1 GiB)"
         )
 
     if compose_path is not None and compose_path.exists():
@@ -298,6 +329,8 @@ def run_vps_audit(
     report = VpsAuditReport(
         swap_ok=swap_ok,
         swap_total_mib=swap_total_mib,
+        ram_ok=ram_ok,
+        ram_used_mib=ram_used_mib,
         compose_ok=compose_ok,
         total_allocated_mib=total_allocated_mib,
         headroom_mib=headroom_mib,
@@ -308,6 +341,8 @@ def run_vps_audit(
         "vps_audit.completed",
         swap_ok=report.swap_ok,
         swap_total_mib=report.swap_total_mib,
+        ram_ok=report.ram_ok,
+        ram_used_mib=report.ram_used_mib,
         compose_ok=report.compose_ok,
         total_allocated_mib=report.total_allocated_mib,
         headroom_mib=report.headroom_mib,
@@ -332,11 +367,24 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Fail if the current host has less than 1900 MiB (~2 GB) swap enabled.",
     )
+    parser.add_argument(
+        "--require-ram-budget",
+        action="store_true",
+        help="Fail if current host RAM usage is >= 1126 MiB (1.1 GiB).",
+    )
+    parser.add_argument(
+        "--max-used-ram-mib",
+        type=int,
+        default=MAX_VPS_USED_RAM_MIB,
+        help="Maximum allowed host RAM usage in MiB when --require-ram-budget is set.",
+    )
     args = parser.parse_args(argv)
 
     report = run_vps_audit(
         compose_path=Path(args.compose_file),
         require_swap=args.require_swap,
+        require_ram_budget=args.require_ram_budget,
+        max_used_ram_mib=args.max_used_ram_mib,
     )
     return 1 if report.violations else 0
 

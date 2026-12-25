@@ -13,6 +13,7 @@ from pipelines.ingestion.vps_audit import (
     audit_coolify_compose_spec,
     main,
     parse_mem_limit_mib,
+    parse_meminfo_memory_mib,
     parse_meminfo_swap_mib,
     run_vps_audit,
     verify_coolify_dashboard_health,
@@ -35,12 +36,17 @@ def test_parse_meminfo_swap_mib() -> None:
     meminfo = """
 MemTotal:        2048000 kB
 MemFree:          920000 kB
+MemAvailable:    1228800 kB
 SwapTotal:       2097148 kB
 SwapFree:        2097148 kB
 """
     mem_mib, swap_mib = parse_meminfo_swap_mib(meminfo)
     assert mem_mib == 2000
     assert swap_mib == 2047
+    total_mib, used_mib, swap_mib_2 = parse_meminfo_memory_mib(meminfo)
+    assert total_mib == 2000
+    assert used_mib == 800
+    assert swap_mib_2 == 2047
 
 
 def test_audit_coolify_compose_spec_valid_and_violations() -> None:
@@ -174,3 +180,50 @@ services:
 
     # CLI entrypoint with default baseline (no compose file on disk yet)
     assert main(["--compose-file", str(tmp_path / "nonexistent.yml")]) == 0
+
+
+def test_real_coolify_prod_compose_and_ram_budget_audit() -> None:
+    """Verify the real `infra/coolify/docker-compose.prod.yml` passes all 2 GB VPS guardrails."""
+    repo_root = Path(__file__).resolve().parents[3]
+    prod_compose = repo_root / "infra" / "coolify" / "docker-compose.prod.yml"
+    assert prod_compose.exists()
+
+    meminfo_under_budget = "MemTotal: 2097152 kB\nMemAvailable: 1228800 kB\nSwapTotal: 2097152 kB\n"
+    report_ok = run_vps_audit(
+        meminfo_text=meminfo_under_budget,
+        compose_path=prod_compose,
+        require_swap=True,
+        require_ram_budget=True,
+    )
+    assert report_ok.compose_ok is True
+    assert report_ok.swap_ok is True
+    assert report_ok.ram_ok is True
+    assert report_ok.ram_used_mib == 848
+    assert report_ok.total_allocated_mib == 800
+    assert report_ok.violations == ()
+
+    # Reject when live host RAM exceeds 1.1 GiB (1126 MiB)
+    meminfo_over_budget = "MemTotal: 2097152 kB\nMemAvailable: 700000 kB\nSwapTotal: 2097152 kB\n"
+    report_over = run_vps_audit(
+        meminfo_text=meminfo_over_budget,
+        compose_path=prod_compose,
+        require_swap=True,
+        require_ram_budget=True,
+    )
+    assert report_over.ram_ok is False
+    assert any("1126 MiB" in v for v in report_over.violations)
+
+    # Reject raw host port publishing on arthala-api (Traefik HTTPS must use `expose`)
+    bad_ports_spec: dict[str, Any] = {
+        "services": {
+            "arthala-api": {
+                "image": "ghcr.io/robitalhazmi/arthala-api:latest",
+                "mem_limit": "450m",
+                "ports": ["8000:8000"],
+                "command": "uvicorn apps.api.app.main:app --workers 1",
+            },
+        }
+    }
+    ok_ports, _, v_ports = audit_coolify_compose_spec(bad_ports_spec)
+    assert ok_ports is False
+    assert any("Traefik HTTPS" in v for v in v_ports)
