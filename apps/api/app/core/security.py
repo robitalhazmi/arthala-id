@@ -1,4 +1,4 @@
-"""HS256 Bearer JWT authentication & FREE/PRO tier guardrails for watchlist routes."""
+"""HS256 Bearer JWT authentication, scrypt password hashing, rate limiting & tier guardrails."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ import hashlib
 import hmac
 import json
 import secrets
+import time
+from collections import deque
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
@@ -17,6 +19,12 @@ from pydantic import BaseModel
 from apps.api.app.core.config import ApiSettings
 
 FREE_WATCHLIST_MAX_TICKERS = 5
+_SCRYPT_N = 16_384  # 16 MiB working RAM (128 * N * r), safe for 450m Coolify API container.
+_SCRYPT_R = 8
+_SCRYPT_P = 1
+_SCRYPT_DKLEN = 32
+_SCRYPT_MAXMEM = 32 * 1024 * 1024
+_DUMMY_SCRYPT_SALT = b"arthala-dummy-16"
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -131,6 +139,136 @@ def decode_access_token(
 def generate_telegram_link_token() -> str:
     """Return a URL-safe, single-use token (<= 64 chars) for ``@ArthalaIDBot /start <token>``."""
     return secrets.token_urlsafe(24)
+
+
+def hash_password(password: str) -> str:
+    """Hash a plaintext password using stdlib ``hashlib.scrypt`` (zero extra deps, 16 MiB RAM)."""
+    salt = secrets.token_bytes(16)
+    derived = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=_SCRYPT_N,
+        r=_SCRYPT_R,
+        p=_SCRYPT_P,
+        maxmem=_SCRYPT_MAXMEM,
+        dklen=_SCRYPT_DKLEN,
+    )
+    return (
+        f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}$"
+        f"{_b64url_encode(salt)}${_b64url_encode(derived)}"
+    )
+
+
+def verify_password(password: str, encoded_hash: str | None) -> bool:
+    """Constant-time verification of ``password`` against an ``scrypt$...`` hash string."""
+    if not encoded_hash:
+        # Execute a dummy derivation so unknown emails take comparable CPU time.
+        hashlib.scrypt(
+            password.encode("utf-8"),
+            salt=_DUMMY_SCRYPT_SALT,
+            n=_SCRYPT_N,
+            r=_SCRYPT_R,
+            p=_SCRYPT_P,
+            maxmem=_SCRYPT_MAXMEM,
+            dklen=_SCRYPT_DKLEN,
+        )
+        return False
+
+    parts = encoded_hash.split("$")
+    if len(parts) != 6 or parts[0] != "scrypt":
+        return False
+
+    try:
+        n_val = int(parts[1])
+        r_val = int(parts[2])
+        p_val = int(parts[3])
+        salt = _b64url_decode(parts[4])
+        expected = _b64url_decode(parts[5])
+    except Exception:
+        return False
+
+    if n_val <= 1 or r_val <= 0 or p_val <= 0 or not salt or not expected:
+        return False
+
+    try:
+        derived = hashlib.scrypt(
+            password.encode("utf-8"),
+            salt=salt,
+            n=n_val,
+            r=r_val,
+            p=p_val,
+            maxmem=_SCRYPT_MAXMEM,
+            dklen=len(expected),
+        )
+    except ValueError:
+        return False
+
+    return hmac.compare_digest(derived, expected)
+
+
+class SlidingWindowRateLimiter:
+    """Bounded-memory in-process sliding-window rate limiter for public auth routes."""
+
+    def __init__(
+        self,
+        *,
+        max_requests: int,
+        window_seconds: int,
+        max_keys: int = 4096,
+    ) -> None:
+        self._max_requests = max(1, max_requests)
+        self._window_seconds = max(1, window_seconds)
+        self._max_keys = max(64, max_keys)
+        self._buckets: dict[str, deque[float]] = {}
+
+    def check_and_record(self, key: str, *, now: float | None = None) -> tuple[bool, int]:
+        """Return ``(allowed, retry_after_seconds)`` and record the hit when allowed."""
+        ts = time.monotonic() if now is None else now
+        cutoff = ts - self._window_seconds
+
+        bucket = self._buckets.get(key)
+        if bucket is not None:
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if not bucket:
+                self._buckets.pop(key, None)
+                bucket = None
+
+        if bucket is not None and len(bucket) >= self._max_requests:
+            retry_after = max(1, int(bucket[0] + self._window_seconds - ts) + 1)
+            return False, retry_after
+
+        if bucket is None:
+            if len(self._buckets) >= self._max_keys:
+                self._evict_stale(cutoff)
+            bucket = deque()
+            self._buckets[key] = bucket
+
+        bucket.append(ts)
+        return True, 0
+
+    def _evict_stale(self, cutoff: float) -> None:
+        expired_keys = [k for k, dq in self._buckets.items() if not dq or dq[-1] <= cutoff]
+        for k in expired_keys:
+            self._buckets.pop(k, None)
+        while len(self._buckets) >= self._max_keys:
+            oldest_key = next(iter(self._buckets))
+            self._buckets.pop(oldest_key, None)
+
+
+def extract_client_ip(request: Request) -> str:
+    """Resolve the client IP behind Traefik/Coolify reverse proxies."""
+    forwarded = request.headers.get("x-forwarded-for", "").strip()
+    if forwarded:
+        first_hop = forwarded.split(",")[0].strip()
+        if first_hop:
+            return first_hop
+    real_ip = request.headers.get("x-real-ip", "").strip()
+    if real_ip:
+        return real_ip
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
 
 
 async def get_current_user(

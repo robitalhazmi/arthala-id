@@ -148,6 +148,78 @@ describe("ArthalaApiClient", () => {
     } satisfies Partial<ArthalaApiError>);
   });
 
+  it("posts register/login payloads, queries /v1/auth/me, and unpacks 422 array errors", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            access_token: "jwt-reg-123",
+            token_type: "bearer",
+            expires_in_seconds: 604800,
+            user: {
+              id: "uid-1",
+              email: "investor@arthala.id",
+              full_name: "Robit",
+              preferred_lang: "en",
+              plan_tier: "FREE",
+              is_pro_active: false,
+              pro_expires_at: null,
+              telegram_connected: false,
+            },
+          }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "uid-1",
+            email: "investor@arthala.id",
+            full_name: "Robit",
+            preferred_lang: "en",
+            plan_tier: "FREE",
+            is_pro_active: false,
+            pro_expires_at: null,
+            telegram_connected: true,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            detail: [{ msg: "String should have at least 8 characters" }],
+          }),
+          { status: 422, statusText: "Unprocessable Entity", headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    const client = new ArthalaApiClient({
+      baseUrl: "http://localhost:8000",
+      fetchImpl: fetchMock,
+    });
+
+    const reg = await client.register({
+      email: "investor@arthala.id",
+      password: "strongpassword",
+      full_name: "Robit",
+      preferred_lang: "en",
+    });
+    expect(reg.access_token).toBe("jwt-reg-123");
+
+    const me = await client.getAuthMe("jwt-reg-123");
+    expect(me.telegram_connected).toBe(true);
+
+    await expect(
+      client.login({ email: "investor@arthala.id", password: "bad" }),
+    ).rejects.toMatchObject({
+      name: "ArthalaApiError",
+      status: 422,
+      detail: "String should have at least 8 characters",
+    } satisfies Partial<ArthalaApiError>);
+  });
+
   it("invokes globalThis.fetch without binding `this` to ArthalaApiClient (prevents browser Illegal invocation)", async () => {
     const originalFetch = globalThis.fetch;
     const strictBrowserFetch = function (this: unknown): Promise<Response> {

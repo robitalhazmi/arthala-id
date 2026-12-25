@@ -90,6 +90,7 @@ CREATE INDEX IF NOT EXISTS idx_div_cum_date ON fct_dividend_calendar (cum_date D
 CREATE TABLE IF NOT EXISTS users (
     id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     email               TEXT UNIQUE NOT NULL,
+    password_hash       TEXT,
     full_name           TEXT,
     preferred_lang      VARCHAR(5) DEFAULT 'en' CHECK (preferred_lang IN ('en', 'id')),
     telegram_chat_id    BIGINT UNIQUE,
@@ -99,6 +100,9 @@ CREATE TABLE IF NOT EXISTS users (
     created_at          TIMESTAMPTZ DEFAULT NOW(),
     updated_at          TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Additive idempotent column migration for existing databases deployed before password auth.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
 
 CREATE TABLE IF NOT EXISTS watchlists (
     user_id             UUID REFERENCES users(id) ON DELETE CASCADE,

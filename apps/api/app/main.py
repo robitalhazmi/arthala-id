@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from apps.api.app.core.config import ApiSettings, get_api_settings
 from apps.api.app.core.db import ApiRepositoryProtocol, PostgresApiRepository
+from apps.api.app.core.security import SlidingWindowRateLimiter
 from apps.api.app.core.telemetry import (
     RequestCorrelationMiddleware,
     configure_structured_logging,
@@ -24,6 +25,7 @@ from apps.api.app.core.telemetry import (
 )
 from apps.api.app.ml.model_loader import DistressInferenceService
 from apps.api.app.routers import (
+    auth,
     dividends,
     health,
     predict,
@@ -77,6 +79,10 @@ def create_app(
     application.state.settings = cfg
     application.state.repo = active_repo
     application.state.inference = active_inference
+    application.state.auth_rate_limiter = SlidingWindowRateLimiter(
+        max_requests=cfg.auth_rate_limit_max_requests,
+        window_seconds=cfg.auth_rate_limit_window_seconds,
+    )
 
     application.add_middleware(
         CORSMiddleware,
@@ -88,6 +94,7 @@ def create_app(
     application.add_middleware(RequestCorrelationMiddleware)
 
     application.include_router(health.router)
+    application.include_router(auth.router)
     application.include_router(screener.router)
     application.include_router(tickers.router)
     application.include_router(predict.router)

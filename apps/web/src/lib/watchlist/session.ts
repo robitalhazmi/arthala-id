@@ -1,4 +1,6 @@
 import type {
+  AuthTokenResponse,
+  AuthUserProfile,
   PlanTier,
   ScreenerItem,
   WatchlistItem,
@@ -139,16 +141,27 @@ export function canAddTickerToWatchlist(
   return { allowed: true };
 }
 
-export function generateOfflineLinkToken(): string {
-  const bytes = new Uint8Array(12);
-  if (typeof globalThis.crypto !== "undefined" && globalThis.crypto.getRandomValues) {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i += 1) {
-      bytes[i] = (i * 37 + 19) % 256;
-    }
-  }
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+export function createSessionFromProfile(
+  profile: AuthUserProfile,
+  accessToken: string,
+): WebUserSession {
+  const email = profile.email.trim();
+  const fallbackName = email.split("@")[0] || email;
+  return {
+    mode: "jwt",
+    email,
+    fullName: profile.full_name?.trim() || fallbackName,
+    planTier: profile.plan_tier,
+    accessToken,
+    telegramConnected: profile.telegram_connected,
+    proExpiresAt: profile.pro_expires_at,
+  };
+}
+
+export function createSessionFromAuthResponse(
+  response: AuthTokenResponse,
+): WebUserSession {
+  return createSessionFromProfile(response.user, response.access_token);
 }
 
 export function formatCountdownMmSs(seconds: number): string {

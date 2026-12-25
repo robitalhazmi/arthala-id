@@ -1,6 +1,10 @@
 import { getPublicConfig } from "@/lib/config";
 import { normalizeTicker } from "@/lib/format";
 import type {
+  AuthLoginRequest,
+  AuthRegisterRequest,
+  AuthTokenResponse,
+  AuthUserProfile,
   DividendCalendarQueryParams,
   DividendCalendarResponse,
   HealthResponse,
@@ -117,6 +121,11 @@ export class ArthalaApiClient {
             const payload = (await response.json()) as { detail?: unknown };
             if (typeof payload.detail === "string" && payload.detail.trim()) {
               detail = payload.detail;
+            } else if (Array.isArray(payload.detail) && payload.detail.length > 0) {
+              const first = payload.detail[0] as { msg?: unknown };
+              if (typeof first?.msg === "string" && first.msg.trim()) {
+                detail = first.msg;
+              }
             }
           } catch {
             // Fall back to HTTP status text.
@@ -190,6 +199,45 @@ export class ArthalaApiClient {
       `/v1/dividends/calendar${query}`,
       { method: "GET" },
       options,
+    );
+  }
+
+  async register(
+    payload: AuthRegisterRequest,
+    options?: Omit<RequestOptions, "accessToken">,
+  ): Promise<AuthTokenResponse> {
+    return this.request<AuthTokenResponse>(
+      "/v1/auth/register",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      options,
+    );
+  }
+
+  async login(
+    payload: AuthLoginRequest,
+    options?: Omit<RequestOptions, "accessToken">,
+  ): Promise<AuthTokenResponse> {
+    return this.request<AuthTokenResponse>(
+      "/v1/auth/login",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      options,
+    );
+  }
+
+  async getAuthMe(
+    accessToken: string,
+    options?: Omit<RequestOptions, "accessToken">,
+  ): Promise<AuthUserProfile> {
+    return this.request<AuthUserProfile>(
+      "/v1/auth/me",
+      { method: "GET" },
+      { ...options, accessToken },
     );
   }
 
