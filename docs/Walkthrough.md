@@ -107,7 +107,8 @@ Configure each no-credit-card forever-free tier and store all secrets in **GitHu
    - Set Webhook URL to `https://api.<your-domain>/v1/webhooks/mayar` and save `MAYAR_WEBHOOK_SECRET` and `MAYAR_PRO_PAYMENT_URL`.
 6. **Grafana Cloud (Free Observability):**
    - Create a free Grafana Cloud stack (Singapore/APAC region).
-   - Generate a Prometheus Remote Write token and Loki Logs token for Grafana Alloy.
+   - Generate a Prometheus Remote Write token and Loki Logs token for Grafana Alloy (`infra/coolify/alloy/config.alloy`).
+   - Import the 1-page SRE dashboard (`infra/coolify/grafana/arthala-sre-dashboard.json`) and optional alert rules documented in `infra/coolify/grafana/README.md`.
 
 ---
 
