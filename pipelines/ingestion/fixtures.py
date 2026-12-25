@@ -151,10 +151,16 @@ def build_fixture_financials(
     *,
     fiscal_year: int = 2026,
     fiscal_quarter: int = 3,
+    as_of_date: date | None = None,
 ) -> pd.DataFrame:
-    """Generate deterministic quarterly financial statement rows."""
+    """Generate deterministic quarterly financial statement rows with non-future filing dates."""
     records: list[dict[str, Any]] = []
-    filing_dt = date(fiscal_year, min(12, fiscal_quarter * 3 + 1), 28).isoformat()
+    candidate_dt = date(fiscal_year, min(12, fiscal_quarter * 3 + 1), 28)
+    if as_of_date is not None and candidate_dt > as_of_date:
+        # Never emit a filing_date in the future relative to as_of_date (keeps PIT joins valid).
+        clamped = min(candidate_dt, as_of_date)
+        candidate_dt = max(clamped, date(fiscal_year, 1, 1))
+    filing_dt = candidate_dt.isoformat()
 
     for raw in tickers:
         ticker = normalize_idx_ticker(raw)

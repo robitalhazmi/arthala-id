@@ -10,9 +10,12 @@ Implements Task 1.2a (``docs/Task.md``):
 from __future__ import annotations
 
 import functools
+import hashlib
+import math
 import secrets
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Protocol
 
@@ -58,6 +61,19 @@ def chunk_tickers(tickers: Sequence[str], batch_size: int) -> list[list[str]]:
             seen.add(norm)
             ordered.append(norm)
     return [ordered[i : i + batch_size] for i in range(0, len(ordered), batch_size)]
+
+
+@dataclass(frozen=True, slots=True)
+class RawYFinanceFinancials:
+    """Raw quarterly & annual financial statement frames returned by ``yfinance.Ticker``."""
+
+    quarterly_income: pd.DataFrame
+    quarterly_balance: pd.DataFrame
+    quarterly_cashflow: pd.DataFrame
+    annual_income: pd.DataFrame
+    annual_balance: pd.DataFrame
+    annual_cashflow: pd.DataFrame
+    info: dict[str, Any]
 
 
 class MarketDataProviderProtocol(Protocol):
@@ -132,6 +148,35 @@ class YFinanceMarketProvider:
             splits = pd.Series(dtype=float)
 
         return dividends, splits
+
+    def fetch_ticker_financials(self, yahoo_symbol: str) -> RawYFinanceFinancials:
+        """Fetch live quarterly & annual financial statements + share count from Yahoo Finance."""
+        import yfinance as yf
+
+        ticker_obj = yf.Ticker(yahoo_symbol)
+
+        def _safe_frame(attr: str) -> pd.DataFrame:
+            try:
+                value = getattr(ticker_obj, attr)
+                return value if isinstance(value, pd.DataFrame) else pd.DataFrame()
+            except Exception:
+                return pd.DataFrame()
+
+        try:
+            raw_info = ticker_obj.info
+            info = dict(raw_info) if isinstance(raw_info, dict) else {}
+        except Exception:
+            info = {}
+
+        return RawYFinanceFinancials(
+            quarterly_income=_safe_frame("quarterly_income_stmt"),
+            quarterly_balance=_safe_frame("quarterly_balance_sheet"),
+            quarterly_cashflow=_safe_frame("quarterly_cashflow"),
+            annual_income=_safe_frame("income_stmt"),
+            annual_balance=_safe_frame("balance_sheet"),
+            annual_cashflow=_safe_frame("cashflow"),
+            info=info,
+        )
 
 
 def _jitter_fraction() -> float:
@@ -299,6 +344,362 @@ class MarketCollector:
         if not records:
             return pd.DataFrame(columns=columns)
         return pd.DataFrame(records, columns=columns)
+
+    def collect_financials_fallback(
+        self,
+        tickers: Sequence[str],
+        *,
+        as_of_date: date | None = None,
+    ) -> pd.DataFrame:
+        """Collect multi-quarter & annual financials from ``yfinance`` when IDX blocks requests."""
+        fetch_fn = getattr(self._provider, "fetch_ticker_financials", None)
+        columns = [
+            "ticker",
+            "fiscal_year",
+            "fiscal_quarter",
+            "filing_date",
+            "revenue_idr",
+            "net_income_idr",
+            "operating_cf_idr",
+            "total_assets_idr",
+            "total_liabilities_idr",
+            "total_equity_idr",
+            "short_term_debt_idr",
+            "cash_and_equivalents_idr",
+            "retained_earnings_idr",
+            "ebit_idr",
+            "working_capital_idr",
+            "eps",
+            "currency",
+            "filing_hash",
+        ]
+        if not callable(fetch_fn):
+            return pd.DataFrame(columns=columns)
+
+        resolved_date = as_of_date or datetime.now(tz=UTC).date()
+        records: list[dict[str, Any]] = []
+        for batch in chunk_tickers(tickers, self._batch_size):
+            for ticker in batch:
+                yahoo_sym = to_yahoo_symbol(ticker)
+                try:
+                    raw_fin: RawYFinanceFinancials = self._call_with_backoff(
+                        f"fetch_ticker_financials({ticker})",
+                        functools.partial(fetch_fn, yahoo_sym),
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "market_collector.financials_ticker_failed",
+                        ticker=ticker,
+                        error=str(exc),
+                    )
+                    continue
+                records.extend(
+                    normalize_yfinance_financials(ticker, raw_fin, as_of_date=resolved_date)
+                )
+
+        if not records:
+            return pd.DataFrame(columns=columns)
+        return pd.DataFrame(records, columns=columns)
+
+
+def _lookup_statement_value(
+    df: pd.DataFrame,
+    period_col: Any,
+    row_candidates: Sequence[str],
+) -> float | None:
+    """Return the first finite float matching ``row_candidates`` (case-insensitive) at period."""
+    if df.empty or period_col not in df.columns:
+        return None
+    index_map: dict[str, Any] = {str(idx).strip().lower(): idx for idx in df.index}
+    for name in row_candidates:
+        actual_idx = index_map.get(name.strip().lower())
+        if actual_idx is None:
+            continue
+        raw_val: Any = df.at[actual_idx, period_col]
+        if pd.isna(raw_val):
+            continue
+        try:
+            num = float(raw_val)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(num):
+            return num
+    return None
+
+
+def _extract_period_snapshot(
+    *,
+    income_df: pd.DataFrame,
+    balance_df: pd.DataFrame,
+    cashflow_df: pd.DataFrame,
+    period_col: Any,
+    shares_fallback: float | None,
+) -> dict[str, float | None] | None:
+    """Extract normalized income, balance-sheet, and cash-flow fields for a single period."""
+    total_assets = _lookup_statement_value(balance_df, period_col, ("Total Assets",))
+    if total_assets is None or total_assets <= 0.0:
+        return None
+
+    revenue = _lookup_statement_value(
+        income_df,
+        period_col,
+        ("Total Revenue", "Operating Revenue", "Net Interest Income"),
+    )
+    net_income = _lookup_statement_value(
+        income_df,
+        period_col,
+        (
+            "Net Income Common Stockholders",
+            "Net Income",
+            "Net Income Continuous Operations",
+            "Net Income Including Noncontrolling Interests",
+        ),
+    )
+    total_equity = _lookup_statement_value(
+        balance_df,
+        period_col,
+        (
+            "Stockholders Equity",
+            "Total Equity Gross Minority Interest",
+            "Common Stock Equity",
+        ),
+    )
+    if revenue is None or net_income is None or total_equity is None:
+        return None
+
+    total_liab = _lookup_statement_value(
+        balance_df,
+        period_col,
+        ("Total Liabilities Net Minority Interest", "Total Liab"),
+    )
+    if total_liab is None:
+        total_liab = max(0.0, total_assets - total_equity)
+
+    operating_cf = _lookup_statement_value(
+        cashflow_df,
+        period_col,
+        ("Operating Cash Flow", "Cash Flow From Continuing Operating Activities"),
+    )
+    if operating_cf is None:
+        operating_cf = net_income
+
+    short_term_debt = (
+        _lookup_statement_value(
+            balance_df,
+            period_col,
+            (
+                "Current Debt",
+                "Current Debt And Capital Lease Obligation",
+                "Short Term Debt",
+                "Commercial Paper",
+            ),
+        )
+        or 0.0
+    )
+    cash_equiv = (
+        _lookup_statement_value(
+            balance_df,
+            period_col,
+            (
+                "Cash And Cash Equivalents",
+                "Cash Cash Equivalents And Short Term Investments",
+                "Cash Financial",
+            ),
+        )
+        or 0.0
+    )
+    retained_earnings = (
+        _lookup_statement_value(balance_df, period_col, ("Retained Earnings",)) or 0.0
+    )
+    ebit = _lookup_statement_value(
+        income_df,
+        period_col,
+        ("EBIT", "Operating Income", "Pretax Income"),
+    )
+    if ebit is None:
+        ebit = net_income
+
+    working_capital = _lookup_statement_value(balance_df, period_col, ("Working Capital",))
+    if working_capital is None:
+        curr_assets = _lookup_statement_value(balance_df, period_col, ("Current Assets",))
+        curr_liab = _lookup_statement_value(balance_df, period_col, ("Current Liabilities",))
+        if curr_assets is not None and curr_liab is not None:
+            working_capital = curr_assets - curr_liab
+        else:
+            working_capital = 0.0
+
+    shares = (
+        _lookup_statement_value(
+            income_df,
+            period_col,
+            ("Basic Average Shares", "Diluted Average Shares"),
+        )
+        or _lookup_statement_value(
+            balance_df,
+            period_col,
+            ("Ordinary Shares Number", "Share Issued"),
+        )
+        or shares_fallback
+    )
+    basic_eps = _lookup_statement_value(income_df, period_col, ("Basic EPS", "Diluted EPS"))
+
+    return {
+        "revenue": max(0.0, revenue),
+        "net_income": net_income,
+        "operating_cf": operating_cf,
+        "total_assets": total_assets,
+        "total_liabilities": max(0.0, total_liab),
+        "total_equity": total_equity,
+        "short_term_debt": max(0.0, short_term_debt),
+        "cash_equiv": max(0.0, cash_equiv),
+        "retained_earnings": retained_earnings,
+        "ebit": ebit,
+        "working_capital": working_capital,
+        "shares": shares if (shares is not None and shares > 0.0) else None,
+        "basic_eps": basic_eps,
+    }
+
+
+def normalize_yfinance_financials(
+    ticker: str,
+    raw: RawYFinanceFinancials,
+    *,
+    as_of_date: date,
+) -> list[dict[str, Any]]:
+    """Convert raw ``yfinance`` quarterly & annual statements into IDX YTD Bronze rows.
+
+    Because ``feat_distress_anomaly.sql`` annualizes IDX YTD cumulative flows by
+    ``4.0 / fiscal_quarter``, standalone single-quarter ``yfinance`` flows are accumulated
+    YTD within each ``fiscal_year`` (or scaled by ``fiscal_quarter`` when earlier quarters
+    of that year are absent) while annual full-year statements map directly to ``Q4``.
+    """
+    norm_ticker = normalize_idx_ticker(ticker)
+    if not norm_ticker:
+        return []
+
+    raw_ccy = str(raw.info.get("financialCurrency") or raw.info.get("currency") or "IDR").upper()
+    currency = "USD" if raw_ccy == "USD" else "IDR"
+    raw_shares = raw.info.get("sharesOutstanding")
+    shares_fallback = (
+        float(raw_shares)
+        if isinstance(raw_shares, (int, float))
+        and math.isfinite(float(raw_shares))
+        and float(raw_shares) > 0.0
+        else None
+    )
+
+    by_period: dict[tuple[int, int], tuple[bool, date, dict[str, float | None]]] = {}
+
+    def _ingest_frame_set(
+        income_df: pd.DataFrame,
+        balance_df: pd.DataFrame,
+        cashflow_df: pd.DataFrame,
+        *,
+        is_annual: bool,
+    ) -> None:
+        if income_df.empty or balance_df.empty:
+            return
+        common_cols = [c for c in income_df.columns if c in balance_df.columns]
+        for col in common_cols:
+            try:
+                period_end = pd.Timestamp(str(col)).date()
+            except (TypeError, ValueError):
+                continue
+            if period_end > as_of_date or period_end.year < 2000:
+                continue
+            fy = period_end.year
+            fq = 4 if is_annual else max(1, min(4, (period_end.month - 1) // 3 + 1))
+            snap = _extract_period_snapshot(
+                income_df=income_df,
+                balance_df=balance_df,
+                cashflow_df=cashflow_df,
+                period_col=col,
+                shares_fallback=shares_fallback,
+            )
+            if snap is None:
+                continue
+            key = (fy, fq)
+            # Prefer audited annual Q4 over standalone quarterly Q4 when both exist.
+            if key in by_period and by_period[key][0] and not is_annual:
+                continue
+            by_period[key] = (is_annual, period_end, snap)
+
+    _ingest_frame_set(raw.annual_income, raw.annual_balance, raw.annual_cashflow, is_annual=True)
+    _ingest_frame_set(
+        raw.quarterly_income, raw.quarterly_balance, raw.quarterly_cashflow, is_annual=False
+    )
+
+    # Accumulate standalone quarterly flow items into IDX YTD convention per fiscal_year.
+    quarterly_by_year: dict[int, dict[int, dict[str, float | None]]] = {}
+    for (fy, fq), (is_annual, _pe, snap) in by_period.items():
+        if not is_annual:
+            quarterly_by_year.setdefault(fy, {})[fq] = snap
+
+    out: list[dict[str, Any]] = []
+    for fy, fq in sorted(by_period.keys()):
+        is_annual, period_end, snap = by_period[(fy, fq)]
+        if is_annual:
+            ytd_rev = float(snap["revenue"] or 0.0)
+            ytd_ni = float(snap["net_income"] or 0.0)
+            ytd_ocf = float(snap["operating_cf"] or 0.0)
+            ytd_ebit = float(snap["ebit"] or 0.0)
+            eps_val: float | None = snap["basic_eps"]
+        else:
+            yr_quarters = quarterly_by_year.get(fy, {})
+            if all(q in yr_quarters for q in range(1, fq + 1)):
+                ytd_rev = sum(float(yr_quarters[q]["revenue"] or 0.0) for q in range(1, fq + 1))
+                ytd_ni = sum(float(yr_quarters[q]["net_income"] or 0.0) for q in range(1, fq + 1))
+                ytd_ocf = sum(
+                    float(yr_quarters[q]["operating_cf"] or 0.0) for q in range(1, fq + 1)
+                )
+                ytd_ebit = sum(float(yr_quarters[q]["ebit"] or 0.0) for q in range(1, fq + 1))
+            else:
+                ytd_rev = float(snap["revenue"] or 0.0) * fq
+                ytd_ni = float(snap["net_income"] or 0.0) * fq
+                ytd_ocf = float(snap["operating_cf"] or 0.0) * fq
+                ytd_ebit = float(snap["ebit"] or 0.0) * fq
+            eps_val = float(snap["basic_eps"]) * fq if snap["basic_eps"] is not None else None
+
+        shares = snap["shares"]
+        if shares is not None and shares > 0.0:
+            eps_val = round(ytd_ni / shares, 4)
+
+        filing_lag_days = 75 if is_annual else 45
+        filing_dt = min(as_of_date, period_end + timedelta(days=filing_lag_days))
+        if filing_dt.year < fy:
+            filing_dt = date(fy, 1, 1)
+        filing_iso = filing_dt.isoformat()
+
+        total_assets = float(snap["total_assets"] or 0.0)
+        filing_hash = hashlib.sha256(
+            "|".join(
+                (norm_ticker, str(fy), f"Q{fq}", filing_iso, f"{total_assets:.2f}", f"{ytd_ni:.2f}")
+            ).encode("utf-8")
+        ).hexdigest()
+
+        out.append(
+            {
+                "ticker": norm_ticker,
+                "fiscal_year": fy,
+                "fiscal_quarter": fq,
+                "filing_date": filing_iso,
+                "revenue_idr": round(max(0.0, ytd_rev), 2),
+                "net_income_idr": round(ytd_ni, 2),
+                "operating_cf_idr": round(ytd_ocf, 2),
+                "total_assets_idr": round(total_assets, 2),
+                "total_liabilities_idr": round(float(snap["total_liabilities"] or 0.0), 2),
+                "total_equity_idr": round(float(snap["total_equity"] or 0.0), 2),
+                "short_term_debt_idr": round(float(snap["short_term_debt"] or 0.0), 2),
+                "cash_and_equivalents_idr": round(float(snap["cash_equiv"] or 0.0), 2),
+                "retained_earnings_idr": round(float(snap["retained_earnings"] or 0.0), 2),
+                "ebit_idr": round(ytd_ebit, 2),
+                "working_capital_idr": round(float(snap["working_capital"] or 0.0), 2),
+                "eps": eps_val,
+                "currency": currency,
+                "filing_hash": filing_hash,
+            }
+        )
+    return out
 
 
 def _normalize_yfinance_ohlcv_frame(

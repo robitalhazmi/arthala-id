@@ -12,7 +12,12 @@ import psycopg
 import pytest
 from botocore.exceptions import ClientError
 
-from pipelines.ingestion.contracts import QuarantineWriter, R2StorageSettings
+from pipelines.ingestion.contracts import (
+    FinancialReportSchema,
+    QuarantineWriter,
+    R2StorageSettings,
+)
+from pipelines.ingestion.fixtures import build_fixture_financials
 from pipelines.ingestion.idx_collector import (
     BotChallengeError,
     CurlCffiTransport,
@@ -22,9 +27,11 @@ from pipelines.ingestion.idx_collector import (
 )
 from pipelines.ingestion.market_collector import (
     MarketCollector,
+    RawYFinanceFinancials,
     YFinanceMarketProvider,
     chunk_tickers,
     normalize_idx_ticker,
+    normalize_yfinance_financials,
     to_yahoo_symbol,
 )
 from pipelines.ingestion.runner import (
@@ -621,3 +628,156 @@ def test_runner_auto_fallback_partial_quarantine_and_cli(
     assert load_ingestion_settings("local").app_env in {"local", "ci"}
     exit_code = runner_main(["--env", "local", "--mode", "fixtures", "--tickers", "BBCA,ASII"])
     assert exit_code == 0
+
+
+def test_yfinance_financials_fallback_ytd_normalization_and_fixture_date_clamp() -> None:
+    """Verify yfinance multi-quarter/annual fallback passes Pandera & fixture dates never leak."""
+    # 1. Fixture filing_date clamp regression test (Q4 on Dec 23 must never emit Dec 28)
+    clamped_df = build_fixture_financials(
+        ["BBCA", "WSKT"],
+        fiscal_year=2026,
+        fiscal_quarter=4,
+        as_of_date=date(2026, 12, 23),
+    )
+    assert all(str(d) <= "2026-12-23" for d in clamped_df["filing_date"])
+
+    # 2. Synthetic Yahoo Finance quarterly (Q1, Q2, Q3) + annual (FY2025 Q4) statements
+    q1 = pd.Timestamp("2026-03-31")
+    q2 = pd.Timestamp("2026-06-30")
+    q3 = pd.Timestamp("2026-09-30")
+    fy25 = pd.Timestamp("2025-12-31")
+
+    q_inc = pd.DataFrame(
+        {
+            q1: [25e12, 13e12, 16e12, 123e9],
+            q2: [26e12, 14e12, 17e12, 123e9],
+            q3: [27e12, 14.2e12, 18e12, 123e9],
+        },
+        index=["Total Revenue", "Net Income", "Pretax Income", "Basic Average Shares"],
+    )
+    q_bal = pd.DataFrame(
+        {
+            q1: [1400e12, 245e12, 90e12, 180e12],
+            q2: [1425e12, 252e12, 92e12, 188e12],
+            q3: [1450e12, 260e12, 95e12, 195e12],
+        },
+        index=[
+            "Total Assets",
+            "Stockholders Equity",
+            "Cash And Cash Equivalents",
+            "Retained Earnings",
+        ],
+    )
+    q_cf = pd.DataFrame(
+        {q1: [15e12], q2: [16e12], q3: [15.5e12]},
+        index=["Operating Cash Flow"],
+    )
+    a_inc = pd.DataFrame(
+        {fy25: [100e12, 52e12, 65e12, 123e9]},
+        index=["Total Revenue", "Net Income", "Pretax Income", "Basic Average Shares"],
+    )
+    a_bal = pd.DataFrame(
+        {fy25: [1380e12, 240e12, 85e12, 175e12]},
+        index=[
+            "Total Assets",
+            "Stockholders Equity",
+            "Cash And Cash Equivalents",
+            "Retained Earnings",
+        ],
+    )
+    a_cf = pd.DataFrame({fy25: [58e12]}, index=["Operating Cash Flow"])
+
+    raw = RawYFinanceFinancials(
+        quarterly_income=q_inc,
+        quarterly_balance=q_bal,
+        quarterly_cashflow=q_cf,
+        annual_income=a_inc,
+        annual_balance=a_bal,
+        annual_cashflow=a_cf,
+        info={"financialCurrency": "IDR", "sharesOutstanding": 123_275_000_000},
+    )
+    rows = normalize_yfinance_financials("BBCA", raw, as_of_date=date(2026, 12, 23))
+    assert len(rows) == 4
+    by_q = {(r["fiscal_year"], r["fiscal_quarter"]): r for r in rows}
+
+    # Annual 2025 Q4 uses full-year numbers verbatim; 2026 Q3 accumulates Q1+Q2+Q3 YTD!
+    assert by_q[(2025, 4)]["revenue_idr"] == 100e12
+    assert by_q[(2026, 3)]["revenue_idr"] == 78e12
+    assert by_q[(2026, 3)]["net_income_idr"] == 41.2e12
+    assert by_q[(2026, 3)]["operating_cf_idr"] == 46.5e12
+    # Liabilities derived cleanly for banks without explicit Total Liabilities row
+    assert by_q[(2026, 3)]["total_liabilities_idr"] == 1190e12
+    assert all(str(r["filing_date"]) <= "2026-12-23" for r in rows)
+
+    validated = FinancialReportSchema.validate(pd.DataFrame(rows))
+    assert len(validated) == 4
+
+    # 3. Verify MarketCollector.collect_financials_fallback + IngestionRunner IDX->yfinance chain
+    class _StubYFinanceFinancialsProvider:
+        def fetch_ohlcv_batch(
+            self,
+            yahoo_symbols: Sequence[str],
+            *,
+            start_date: date,
+            end_date: date,
+        ) -> pd.DataFrame:
+            return pd.DataFrame()
+
+        def fetch_ticker_actions(
+            self,
+            yahoo_symbol: str,
+            *,
+            start_date: date,
+        ) -> tuple[pd.Series[float], pd.Series[float]]:
+            return pd.Series(dtype=float), pd.Series(dtype=float)
+
+        def fetch_ticker_financials(self, yahoo_symbol: str) -> RawYFinanceFinancials:
+            return raw
+
+    collector = MarketCollector(provider=_StubYFinanceFinancialsProvider(), sleep_fn=lambda _: None)
+    fin_df = collector.collect_financials_fallback(["BBCA"], as_of_date=date(2026, 12, 23))
+    assert len(fin_df) == 4
+
+    s3 = InMemoryS3Bucket()
+    run_store = InMemoryRunStore()
+    r2_cfg = R2StorageSettings(R2_BUCKET="arthala-test")
+
+    class _BlockedIdx(IdxCollector):
+        def collect_quarterly_financials(
+            self,
+            tickers: Sequence[str],
+            *,
+            fiscal_year: int,
+            fiscal_quarter: int,
+        ) -> pd.DataFrame:
+            raise BotChallengeError("403 Cloudflare block")
+
+        def collect_disclosures(
+            self,
+            tickers: Sequence[str],
+            *,
+            from_date: date,
+            to_date: date | None = None,
+        ) -> pd.DataFrame:
+            raise BotChallengeError("403 Cloudflare block")
+
+        def collect_special_monitoring(self, *, as_of_date: date | None = None) -> pd.DataFrame:
+            raise BotChallengeError("403 Cloudflare block")
+
+    runner = IngestionRunner(
+        run_store=run_store,
+        bronze_writer=BronzeParquetWriter(settings=r2_cfg, s3_client=s3),
+        quarantine_writer=QuarantineWriter(settings=r2_cfg, s3_client=s3),
+        market_collector=collector,
+        idx_collector=_BlockedIdx(sleep_fn=lambda _: None),
+    )
+    summaries = runner.run_all(
+        tickers=["BBCA"],
+        as_of_date=date(2026, 12, 23),
+        mode="auto",
+    )
+    fin_summary = next(s for s in summaries if s.pipeline_name == "idx_financials_raw")
+    assert fin_summary.status == "SUCCESS"
+    assert fin_summary.rows_valid == 4
+    assert fin_summary.rows_quarantined == 0
+    assert fin_summary.watermark_value == "2026-Q3"
