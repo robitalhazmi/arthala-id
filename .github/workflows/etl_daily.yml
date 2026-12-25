@@ -22,6 +22,11 @@ on:
         required: false
         type: string
         default: "BBCA,BBRI,BMRI,BBNI,ASII,TLKM,UNVR,WSKT"
+      ohlcv_lookback_days:
+        description: "OHLCV & dividend lookback window in calendar days (10 for daily runs; 400-550 for historical backfill)"
+        required: false
+        type: string
+        default: "10"
       install_playwright:
         description: "Install headless Chromium for IDX Playwright anti-bot fallback"
         required: false
@@ -60,6 +65,7 @@ jobs:
       MLFLOW_MODEL_NAME: arthala-distress-lgbm
       ETL_MODE: ${{ inputs.mode || 'auto' }}
       ETL_TICKERS: ${{ inputs.tickers || 'BBCA,BBRI,BMRI,BBNI,ASII,TLKM,UNVR,WSKT' }}
+      ETL_OHLCV_LOOKBACK_DAYS: ${{ inputs.ohlcv_lookback_days || '10' }}
 
     steps:
       - name: Checkout repository
@@ -98,7 +104,8 @@ jobs:
           uv run python -m pipelines.ingestion.runner \
             --env prod \
             --mode "${ETL_MODE}" \
-            --tickers "${ETL_TICKERS}"
+            --tickers "${ETL_TICKERS}" \
+            --ohlcv-lookback-days "${ETL_OHLCV_LOOKBACK_DAYS}"
 
       - name: "Stage 2 — Silver & Gold Transformations + Data Quality Gate (dbt-duckdb)"
         working-directory: pipelines/dbt
@@ -128,6 +135,7 @@ jobs:
             echo "- **Trigger:** \`${GITHUB_EVENT_NAME}\`"
             echo "- **Mode:** \`${ETL_MODE}\`"
             echo "- **Tickers:** \`${ETL_TICKERS}\`"
+            echo "- **OHLCV Lookback (days):** \`${ETL_OHLCV_LOOKBACK_DAYS}\`"
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 
