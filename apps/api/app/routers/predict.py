@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -16,10 +17,12 @@ router = APIRouter(prefix="/v1", tags=["ml-inference"])
 def _derive_features_from_db(
     profile_row: dict[str, Any],
     latest_fin: dict[str, Any] | None,
+    inference_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Assemble leak-free model features from Neon serving tables for ticker-only inference."""
+    """Assemble all 21 leak-free model features from Neon tables for ticker-only inference."""
     sub_sector = str(profile_row.get("sub_sector") or "")
     is_bank = "bank" in sub_sector.lower()
+    ctx = inference_context or {}
 
     features: dict[str, Any] = {
         "is_banking_sector": is_bank,
@@ -31,8 +34,14 @@ def _derive_features_from_db(
         "rev_growth_yoy_pct": profile_row.get("rev_growth_yoy_pct"),
         "net_inc_growth_yoy_pct": profile_row.get("net_inc_growth_yoy_pct"),
         "dividend_yield_pct": profile_row.get("dividend_yield_pct"),
+        "dividend_streak_3y": ctx.get("dividend_streak_3y"),
         "altman_z_score": profile_row.get("altman_z_score"),
         "beneish_m_score": profile_row.get("beneish_m_score"),
+        "altman_z_sector_pct": ctx.get("altman_z_sector_pct"),
+        "roe_sector_pct": ctx.get("roe_sector_pct"),
+        "der_sector_pct": ctx.get("der_sector_pct"),
+        "accruals_sector_pct": ctx.get("accruals_sector_pct"),
+        "beneish_m_sector_pct": ctx.get("beneish_m_sector_pct"),
     }
 
     if latest_fin is not None:
@@ -73,10 +82,12 @@ def _derive_features_from_db(
             if eq is not None:
                 features["equity_to_assets_ratio"] = round(eq / assets, 6)
             if ni is not None and ocf is not None:
-                features["accruals_ratio"] = round(((ni - ocf) * ann) / assets, 6)
+                raw_accruals = ((ni - ocf) * ann) / assets
+                features["accruals_ratio"] = round(max(-10.0, min(10.0, raw_accruals)), 6)
         if st_debt is not None and ocf is not None:
             denom = max(ocf * ann, 1.0)
-            features["short_term_debt_pressure"] = round(st_debt / denom, 4)
+            raw_pressure = st_debt / denom
+            features["short_term_debt_pressure"] = round(max(0.0, min(100.0, raw_pressure)), 4)
 
     return features
 
@@ -107,7 +118,18 @@ async def predict_distress(
                 detail=f"Ticker '{normalized_ticker}' not found",
             )
         fin_rows = await repo.get_quarterly_financials(normalized_ticker, limit=1)
-        feature_dict = _derive_features_from_db(profile_row, fin_rows[-1] if fin_rows else None)
+        latest_fin = fin_rows[-1] if fin_rows else None
+        raw_ref = (
+            latest_fin.get("filing_date")
+            if latest_fin is not None and latest_fin.get("filing_date") is not None
+            else profile_row.get("as_of_date")
+        )
+        ref_date = raw_ref if isinstance(raw_ref, date) else None
+        inference_ctx = await repo.get_online_inference_context(
+            normalized_ticker,
+            as_of_date=ref_date,
+        )
+        feature_dict = _derive_features_from_db(profile_row, latest_fin, inference_ctx)
 
     result = await inference.predict(
         feature_dict,

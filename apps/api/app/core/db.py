@@ -93,6 +93,13 @@ class ApiRepositoryProtocol(Protocol):
         limit: int = 12,
     ) -> list[dict[str, Any]]: ...
 
+    async def get_online_inference_context(
+        self,
+        ticker: str,
+        *,
+        as_of_date: date | None = None,
+    ) -> dict[str, Any]: ...
+
     async def get_ticker_dividends(
         self,
         ticker: str,
@@ -591,6 +598,185 @@ class PostgresApiRepository:
             rows = [dict(r) for r in await cur.fetchall()]
         rows.reverse()
         return rows
+
+    async def get_online_inference_context(
+        self,
+        ticker: str,
+        *,
+        as_of_date: date | None = None,
+    ) -> dict[str, Any]:
+        """Compute within-sector ``CUME_DIST`` percentiles & 3y dividend streak for online ML."""
+        pool = self._require_pool()
+        sector_sql = """
+            WITH latest_fin AS (
+                SELECT DISTINCT ON (ticker)
+                    ticker,
+                    fiscal_quarter,
+                    net_income_idr,
+                    operating_cf_idr,
+                    total_assets_idr,
+                    total_liabilities_idr
+                FROM fct_quarterly_financials
+                WHERE filing_date IS NULL
+                   OR filing_date >= (
+                       make_date(fiscal_year, fiscal_quarter * 3, 1) + INTERVAL '1 month'
+                   )::date
+                ORDER BY ticker, fiscal_year DESC, fiscal_quarter DESC
+            ),
+            peer_metrics AS (
+                SELECT
+                    m.ticker,
+                    COALESCE(d.sector, 'Unclassified') AS sector,
+                    m.altman_z_score::double precision AS altman_z_score,
+                    m.roe_pct::double precision AS roe_pct,
+                    m.beneish_m_score::double precision AS beneish_m_score,
+                    CASE
+                        WHEN f.total_assets_idr IS NOT NULL
+                             AND f.total_assets_idr > 0
+                             AND f.total_liabilities_idr IS NOT NULL
+                        THEN (f.total_liabilities_idr / f.total_assets_idr)::double precision
+                        ELSE NULL
+                    END AS leverage_assets_ratio,
+                    CASE
+                        WHEN f.total_assets_idr IS NOT NULL
+                             AND f.total_assets_idr > 0
+                             AND f.net_income_idr IS NOT NULL
+                             AND f.operating_cf_idr IS NOT NULL
+                        THEN GREATEST(
+                            -10.0,
+                            LEAST(
+                                10.0,
+                                (
+                                    (
+                                        (f.net_income_idr - f.operating_cf_idr)
+                                        * (4.0 / GREATEST(f.fiscal_quarter, 1))
+                                    ) / f.total_assets_idr
+                                )::double precision
+                            )
+                        )
+                        ELSE NULL
+                    END AS accruals_ratio
+                FROM mart_screener_latest m
+                INNER JOIN dim_tickers d ON d.ticker = m.ticker
+                LEFT JOIN latest_fin f ON f.ticker = m.ticker
+                WHERE d.is_active = TRUE
+            ),
+            target_sector AS (
+                SELECT sector FROM peer_metrics WHERE ticker = %s LIMIT 1
+            ),
+            sector_peers AS (
+                SELECT pm.*
+                FROM peer_metrics pm
+                INNER JOIN target_sector ts ON pm.sector = ts.sector
+            )
+            SELECT
+                (
+                    SELECT CASE
+                        WHEN p.altman_z_score IS NULL THEN NULL
+                        ELSE ROUND((
+                            SELECT (
+                                COUNT(*) FILTER (WHERE sp.altman_z_score <= p.altman_z_score)
+                            )::numeric / NULLIF(
+                                COUNT(*) FILTER (WHERE sp.altman_z_score IS NOT NULL), 0
+                            )
+                            FROM sector_peers sp
+                        ) * 100.0, 2)
+                    END
+                    FROM sector_peers p WHERE p.ticker = %s
+                ) AS altman_z_sector_pct,
+                (
+                    SELECT CASE
+                        WHEN p.roe_pct IS NULL THEN NULL
+                        ELSE ROUND((
+                            SELECT (
+                                COUNT(*) FILTER (WHERE sp.roe_pct <= p.roe_pct)
+                            )::numeric / NULLIF(
+                                COUNT(*) FILTER (WHERE sp.roe_pct IS NOT NULL), 0
+                            )
+                            FROM sector_peers sp
+                        ) * 100.0, 2)
+                    END
+                    FROM sector_peers p WHERE p.ticker = %s
+                ) AS roe_sector_pct,
+                (
+                    SELECT CASE
+                        WHEN p.leverage_assets_ratio IS NULL THEN NULL
+                        ELSE ROUND((
+                            SELECT (
+                                COUNT(*) FILTER (
+                                    WHERE sp.leverage_assets_ratio <= p.leverage_assets_ratio
+                                )
+                            )::numeric / NULLIF(
+                                COUNT(*) FILTER (WHERE sp.leverage_assets_ratio IS NOT NULL), 0
+                            )
+                            FROM sector_peers sp
+                        ) * 100.0, 2)
+                    END
+                    FROM sector_peers p WHERE p.ticker = %s
+                ) AS der_sector_pct,
+                (
+                    SELECT CASE
+                        WHEN p.accruals_ratio IS NULL THEN NULL
+                        ELSE ROUND((
+                            SELECT (
+                                COUNT(*) FILTER (WHERE sp.accruals_ratio <= p.accruals_ratio)
+                            )::numeric / NULLIF(
+                                COUNT(*) FILTER (WHERE sp.accruals_ratio IS NOT NULL), 0
+                            )
+                            FROM sector_peers sp
+                        ) * 100.0, 2)
+                    END
+                    FROM sector_peers p WHERE p.ticker = %s
+                ) AS accruals_sector_pct,
+                (
+                    SELECT CASE
+                        WHEN p.beneish_m_score IS NULL THEN NULL
+                        ELSE ROUND((
+                            SELECT (
+                                COUNT(*) FILTER (WHERE sp.beneish_m_score <= p.beneish_m_score)
+                            )::numeric / NULLIF(
+                                COUNT(*) FILTER (WHERE sp.beneish_m_score IS NOT NULL), 0
+                            )
+                            FROM sector_peers sp
+                        ) * 100.0, 2)
+                    END
+                    FROM sector_peers p WHERE p.ticker = %s
+                ) AS beneish_m_sector_pct;
+        """
+        streak_sql = """
+            SELECT LEAST(3, COUNT(DISTINCT EXTRACT(YEAR FROM cum_date)::integer))
+                AS dividend_streak_3y
+            FROM fct_dividend_calendar
+            WHERE ticker = %s
+              AND COALESCE(dividend_per_share, 0.0) > 0.0
+              AND cum_date > (COALESCE(%s::date, CURRENT_DATE) - INTERVAL '1096 days')
+              AND cum_date <= COALESCE(%s::date, CURRENT_DATE);
+        """
+        async with pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(sector_sql, (ticker, ticker, ticker, ticker, ticker, ticker))
+            pct_row = await cur.fetchone()
+            await cur.execute(streak_sql, (ticker, as_of_date, as_of_date))
+            streak_row = await cur.fetchone()
+
+        def _opt_float(val: Any) -> float | None:
+            return float(val) if val is not None else None
+
+        return {
+            "dividend_streak_3y": int(streak_row["dividend_streak_3y"])
+            if streak_row and streak_row.get("dividend_streak_3y") is not None
+            else 0,
+            "altman_z_sector_pct": _opt_float(pct_row.get("altman_z_sector_pct"))
+            if pct_row
+            else None,
+            "roe_sector_pct": _opt_float(pct_row.get("roe_sector_pct")) if pct_row else None,
+            "der_sector_pct": _opt_float(pct_row.get("der_sector_pct")) if pct_row else None,
+            "accruals_sector_pct": _opt_float(pct_row.get("accruals_sector_pct"))
+            if pct_row
+            else None,
+            "beneish_m_sector_pct": _opt_float(pct_row.get("beneish_m_sector_pct"))
+            if pct_row
+            else None,
+        }
 
     async def get_ticker_dividends(
         self,

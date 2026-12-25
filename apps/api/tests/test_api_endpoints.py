@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -15,10 +17,14 @@ import pandas as pd
 from fastapi.testclient import TestClient
 
 from apps.api.app.core.config import ApiSettings
-from apps.api.app.core.db import EmailAlreadyExistsError, normalize_ticker_symbol
+from apps.api.app.core.db import (
+    EmailAlreadyExistsError,
+    PostgresApiRepository,
+    normalize_ticker_symbol,
+)
 from apps.api.app.core.security import create_access_token, hash_password, verify_password
 from apps.api.app.main import create_app
-from apps.api.app.ml.model_loader import DistressInferenceService
+from apps.api.app.ml.model_loader import DistressInferenceService, OnlinePredictionResult
 from apps.api.app.ml.shap_mapper import MODEL_FEATURE_COLUMNS
 
 TEST_SIGNING_KEY = "unit-test-key-0000"
@@ -518,6 +524,100 @@ class _FakeApiRepository:
         limit: int = 12,
     ) -> list[dict[str, Any]]:
         return list(self.financials.get(ticker, []))[-limit:]
+
+    async def get_online_inference_context(
+        self,
+        ticker: str,
+        *,
+        as_of_date: date | None = None,
+    ) -> dict[str, Any]:
+        target = self.tickers.get(ticker)
+        if target is None:
+            return {
+                "dividend_streak_3y": 0,
+                "altman_z_sector_pct": None,
+                "roe_sector_pct": None,
+                "der_sector_pct": None,
+                "accruals_sector_pct": None,
+                "beneish_m_sector_pct": None,
+            }
+
+        sector = str(target.get("sector") or "Unclassified")
+        peers = [
+            row
+            for row in self.tickers.values()
+            if row.get("is_active", True) and str(row.get("sector") or "Unclassified") == sector
+        ]
+
+        def _peer_lev_accruals(sym: str) -> tuple[float | None, float | None]:
+            fins = self.financials.get(sym, [])
+            if not fins:
+                return None, None
+            fin = fins[-1]
+            assets = float(fin["total_assets_idr"]) if fin.get("total_assets_idr") else 0.0
+            if assets <= 0.0:
+                return None, None
+            liab = fin.get("total_liabilities_idr")
+            ni = fin.get("net_income_idr")
+            ocf = fin.get("operating_cf_idr")
+            fq = max(1, int(fin.get("fiscal_quarter") or 4))
+            lev = float(liab) / assets if liab is not None else None
+            acc = (
+                max(-10.0, min(10.0, ((float(ni) - float(ocf)) * (4.0 / fq)) / assets))
+                if ni is not None and ocf is not None
+                else None
+            )
+            return lev, acc
+
+        def _cume_pct(values: dict[str, float | None], sym: str) -> float | None:
+            t_val = values.get(sym)
+            if t_val is None:
+                return None
+            non_null = [v for v in values.values() if v is not None]
+            if not non_null:
+                return None
+            le_cnt = sum(1 for v in non_null if v <= t_val)
+            return round((le_cnt / len(non_null)) * 100.0, 2)
+
+        altman_map = {
+            r["ticker"]: float(r["altman_z_score"]) if r.get("altman_z_score") is not None else None
+            for r in peers
+        }
+        roe_map = {
+            r["ticker"]: float(r["roe_pct"]) if r.get("roe_pct") is not None else None
+            for r in peers
+        }
+        beneish_map = {
+            r["ticker"]: float(r["beneish_m_score"])
+            if r.get("beneish_m_score") is not None
+            else None
+            for r in peers
+        }
+        lev_map: dict[str, float | None] = {}
+        acc_map: dict[str, float | None] = {}
+        for r in peers:
+            sym = r["ticker"]
+            lev_val, acc_val = _peer_lev_accruals(sym)
+            lev_map[sym] = lev_val
+            acc_map[sym] = acc_val
+
+        ref = as_of_date or date.today()
+        cutoff = ref - timedelta(days=1096)
+        div_years = {
+            d["cum_date"].year
+            for d in self.dividends
+            if d["ticker"] == ticker
+            and float(d.get("dividend_per_share") or 0.0) > 0.0
+            and cutoff < d["cum_date"] <= ref
+        }
+        return {
+            "dividend_streak_3y": min(3, len(div_years)),
+            "altman_z_sector_pct": _cume_pct(altman_map, ticker),
+            "roe_sector_pct": _cume_pct(roe_map, ticker),
+            "der_sector_pct": _cume_pct(lev_map, ticker),
+            "accruals_sector_pct": _cume_pct(acc_map, ticker),
+            "beneish_m_sector_pct": _cume_pct(beneish_map, ticker),
+        }
 
     async def get_ticker_dividends(
         self,
@@ -1262,6 +1362,128 @@ def test_auth_password_hashing_and_per_ip_rate_limiting(tmp_path: Path) -> None:
             ).status_code
             == 401
         )
+
+
+def test_online_ticker_inference_populates_all_21_features_including_sector_percentiles(
+    tmp_path: Path,
+) -> None:
+    """Verify ticker-only POST /v1/predict/distress has full 21/21 online/offline parity."""
+    bundle_path = _create_trained_bundle_file(tmp_path / "model_bundle.joblib")
+    repo = _FakeApiRepository()
+    settings = ApiSettings(
+        APP_ENV="ci",
+        API_JWT_SECRET=TEST_SIGNING_KEY,
+        API_MODEL_BUNDLE_PATH=str(bundle_path),
+        API_LOAD_MODEL_FROM_S3=False,
+    )
+    captured_features: list[dict[str, Any]] = []
+
+    class _CapturingInferenceService(DistressInferenceService):
+        async def predict(
+            self,
+            features: Mapping[str, Any],
+            *,
+            ticker: str | None = None,
+            top_k: int = 3,
+        ) -> OnlinePredictionResult:
+            captured_features.append(dict(features))
+            return await super().predict(features, ticker=ticker, top_k=top_k)
+
+    inference = _CapturingInferenceService(settings)
+
+    app = create_app(settings=settings, repo=repo, inference=inference)
+    with TestClient(app) as client:
+        resp = client.post("/v1/predict/distress", json={"ticker": "BBCA", "top_k": 3})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["ticker"] == "BBCA"
+        assert body["banking_sector_adjusted"] is True
+        assert body["risk_tier"] == "SAFE"
+
+        assert len(captured_features) == 1
+        sent = captured_features[0]
+        # Every single one of the 21 LightGBM features must be populated (no NaN sector pcts)
+        for col in MODEL_FEATURE_COLUMNS:
+            assert sent.get(col) is not None, f"Missing online feature: {col}"
+        assert sent["altman_z_sector_pct"] == 100.0
+        assert sent["roe_sector_pct"] == 100.0
+        assert sent["der_sector_pct"] == 100.0
+        assert sent["accruals_sector_pct"] == 100.0
+        assert sent["beneish_m_sector_pct"] == 50.0
+        assert sent["dividend_streak_3y"] == 0
+
+        # No SHAP driver should show N/A when all 21 features are present
+        for driver in body["shap_top3_en"] + body["shap_top3_id"]:
+            assert driver["formatted_value"] != "N/A"
+            assert driver["feature_value"] is not None
+
+    # Verify PostgresApiRepository.get_online_inference_context SQL execution & float/int parsing
+    class _FakeCursor:
+        def __init__(self, rows: list[dict[str, Any] | None]) -> None:
+            self._rows = list(rows)
+            self.executed: list[tuple[str, tuple[Any, ...]]] = []
+
+        async def __aenter__(self) -> _FakeCursor:
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            return None
+
+        async def execute(self, query: str, params: tuple[Any, ...] = ()) -> None:
+            self.executed.append((query, params))
+
+        async def fetchone(self) -> dict[str, Any] | None:
+            return self._rows.pop(0) if self._rows else None
+
+    class _FakeConn:
+        def __init__(self, cur: _FakeCursor) -> None:
+            self._cur = cur
+
+        async def __aenter__(self) -> _FakeConn:
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            return None
+
+        def cursor(self) -> _FakeCursor:
+            return self._cur
+
+    class _FakePool:
+        def __init__(self, conn: _FakeConn) -> None:
+            self._conn = conn
+
+        def connection(self) -> _FakeConn:
+            return self._conn
+
+    async def _run_pg_ctx() -> None:
+        pg_repo = PostgresApiRepository(settings)
+        cur = _FakeCursor(
+            [
+                {
+                    "altman_z_sector_pct": 100.0,
+                    "roe_sector_pct": 100.0,
+                    "der_sector_pct": 25.0,
+                    "accruals_sector_pct": 50.0,
+                    "beneish_m_sector_pct": 50.0,
+                },
+                {"dividend_streak_3y": 2},
+            ]
+        )
+        pg_repo._pool = _FakePool(_FakeConn(cur))  # type: ignore[assignment]
+        ctx = await pg_repo.get_online_inference_context("BBCA", as_of_date=date(2026, 11, 14))
+        assert ctx == {
+            "dividend_streak_3y": 2,
+            "altman_z_sector_pct": 100.0,
+            "roe_sector_pct": 100.0,
+            "der_sector_pct": 25.0,
+            "accruals_sector_pct": 50.0,
+            "beneish_m_sector_pct": 50.0,
+        }
+        assert len(cur.executed) == 2
+        assert "FILTER (WHERE sp.altman_z_score" in cur.executed[0][0]
+        assert "fct_dividend_calendar" in cur.executed[1][0]
+
+    asyncio.run(_run_pg_ctx())
 
 
 def test_api_package_decoupled_from_heavy_batch_pipelines() -> None:
