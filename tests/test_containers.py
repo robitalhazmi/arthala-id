@@ -13,6 +13,7 @@ API_DOCKERFILE = REPO_ROOT / "apps" / "api" / "Dockerfile"
 WORKER_DOCKERFILE = REPO_ROOT / "apps" / "worker" / "Dockerfile"
 DOCKERIGNORE = REPO_ROOT / ".dockerignore"
 COOLIFY_COMPOSE = REPO_ROOT / "infra" / "coolify" / "docker-compose.prod.yml"
+ALLOY_DOCKERFILE = REPO_ROOT / "infra" / "coolify" / "alloy" / "Dockerfile"
 ALLOY_CONFIG = REPO_ROOT / "infra" / "coolify" / "alloy" / "config.alloy"
 VERIFY_PROD_SCRIPT = REPO_ROOT / "infra" / "coolify" / "verify-prod.sh"
 
@@ -125,6 +126,7 @@ def test_coolify_prod_compose_enforces_2gb_vps_guardrails_and_traefik() -> None:
 
     api = services["arthala-api"]
     assert api["mem_limit"] == "450m"
+    assert api["build"]["context"] == "."
     assert api["build"]["dockerfile"] == "apps/api/Dockerfile"
     assert "--workers" in api["command"] and "1" in api["command"]
     assert "8000" in [str(p) for p in api["expose"]]
@@ -136,6 +138,7 @@ def test_coolify_prod_compose_enforces_2gb_vps_guardrails_and_traefik() -> None:
 
     worker = services["arthala-worker"]
     assert worker["mem_limit"] == "250m"
+    assert worker["build"]["context"] == "."
     assert worker["build"]["dockerfile"] == "apps/worker/Dockerfile"
     assert "9101" in [str(p) for p in worker["expose"]]
     assert "ports" not in worker
@@ -144,14 +147,25 @@ def test_coolify_prod_compose_enforces_2gb_vps_guardrails_and_traefik() -> None:
 
     alloy = services["grafana-alloy"]
     assert alloy["mem_limit"] == "100m"
-    assert alloy["image"].startswith("grafana/alloy:v")
+    assert alloy["build"]["context"] == "./infra/coolify/alloy"
+    assert alloy["build"]["dockerfile"] == "Dockerfile"
+    assert "volumes" not in alloy
     assert alloy["environment"]["GOMEMLIMIT"] == "75MiB"
     assert "healthcheck" in alloy
     assert "no-new-privileges:true" in alloy["security_opt"]
 
+    # Coolify executes Compose from Base Directory (/): never escape repo root via `..`.
+    for svc_name, svc_cfg in services.items():
+        build_ctx = str(svc_cfg.get("build", {}).get("context", ""))
+        assert not build_ctx.startswith(".."), f"{svc_name} escapes repo root: {build_ctx}"
+
 
 def test_alloy_config_and_verify_prod_script_are_wired_cleanly() -> None:
-    """Verify Alloy scrapes api+worker metrics using env vars and verify-prod enforces < 1.1 GB."""
+    """Verify Alloy bakes config.alloy cleanly and verify-prod enforces < 1.1 GB."""
+    alloy_dockerfile = _read_text(ALLOY_DOCKERFILE)
+    assert "FROM grafana/alloy:v" in alloy_dockerfile
+    assert "COPY config.alloy /etc/alloy/config.alloy" in alloy_dockerfile
+
     alloy_text = _read_text(ALLOY_CONFIG)
     assert "arthala-api:8000" in alloy_text
     assert "arthala-worker:9101" in alloy_text

@@ -9,13 +9,18 @@
 #   - Total container cap: 800 MiB (leaving ~900 MiB headroom + 2 GB Linux swap)
 #   - Next.js frontend runs off-VPS on Cloudflare Workers (0 MiB VPS RAM).
 #
+# Coolify settings (General):
+#   Base Directory          : /
+#   Docker Compose Location : /infra/coolify/docker-compose.prod.yml
+#   All relative build contexts below resolve from Base Directory (repo root `/`).
+#
 # Coolify HTTPS / Traefik routing:
 #   Coolify detects `SERVICE_FQDN_ARTHALA_API_8000` and `expose: ["8000"]` to
 #   attach its managed Traefik HTTPS router (automatic sslip.io or custom domain)
 #   with zero-downtime health-checked rolling deploys via GET /health.
 #
 # Validate locally or in CI:
-#   docker compose -f infra/coolify/docker-compose.prod.yml config -q
+#   docker compose --project-directory . -f infra/coolify/docker-compose.prod.yml config -q
 #   just vps-audit
 # =============================================================================
 name: arthala-prod
@@ -29,7 +34,7 @@ x-logging: &prod-logging
 services:
   arthala-api:
     build:
-      context: ../..
+      context: .
       dockerfile: apps/api/Dockerfile
     restart: unless-stopped
     command:
@@ -101,7 +106,7 @@ services:
 
   arthala-worker:
     build:
-      context: ../..
+      context: .
       dockerfile: apps/worker/Dockerfile
     restart: unless-stopped
     expose:
@@ -155,7 +160,9 @@ services:
     logging: *prod-logging
 
   grafana-alloy:
-    image: grafana/alloy:v1.23.0
+    build:
+      context: ./infra/coolify/alloy
+      dockerfile: Dockerfile
     restart: unless-stopped
     depends_on:
       arthala-api:
@@ -168,8 +175,6 @@ services:
       - --stability.level=generally-available
       - --disable-reporting
       - /etc/alloy/config.alloy
-    volumes:
-      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
     environment:
       GRAFANA_PROM_REMOTE_WRITE_URL: ${GRAFANA_PROM_REMOTE_WRITE_URL:-}
       GRAFANA_PROM_USERNAME: ${GRAFANA_PROM_USERNAME:-}

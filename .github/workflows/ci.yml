@@ -141,9 +141,9 @@ jobs:
             echo "::notice::$prod not found yet (Phase 5.1) - skipping."
             exit 0
           fi
-          docker compose -f "$prod" config -q
+          docker compose --project-directory . -f "$prod" config -q
           # AGENTS.md §2.1: no heavy JVM / broker / TSDB services on the 2 GB VPS.
-          if docker compose -f "$prod" config --images | grep -Eiq 'spark|hadoop|airflow|kafka|zookeeper|redpanda|flink|prometheus|grafana/grafana'; then
+          if docker compose --project-directory . -f "$prod" config --images | grep -Eiq 'spark|hadoop|airflow|kafka|zookeeper|redpanda|flink|prometheus|grafana/grafana'; then
             echo "::error::Forbidden heavy service image found in $prod (see AGENTS.md §2.1)."
             exit 1
           fi

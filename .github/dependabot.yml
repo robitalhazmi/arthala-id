@@ -46,8 +46,8 @@ updates:
       - dependency-name: "postgres"
         update-types: ["version-update:semver-major"]
 
-  - package-ecosystem: "docker-compose"
-    directory: "/infra/coolify"
+  - package-ecosystem: "docker"
+    directory: "/infra/coolify/alloy"
     schedule:
       interval: "weekly"
       day: "monday"
