@@ -58,6 +58,27 @@ yoy_prev as (
        and prev.filing_date <= curr.filing_date
 ),
 
+-- Leak-free audited prior full-year (Q4) fallback for YoY revenue & net-income growth when
+-- free-tier feeds omit the 5th-back quarter (e.g. 2025-Q3). Kept separate from `yoy_prev` so
+-- Beneish M-Score indices are never distorted by comparing YTD flows against 12M FY flows.
+prior_fy as (
+    select
+        curr.financial_key,
+        prev.filing_date as prior_fy_filing_date,
+        prev.revenue_idr as prior_fy_revenue_idr,
+        prev.net_income_idr as prior_fy_net_income_idr,
+        row_number() over (
+            partition by curr.financial_key
+            order by prev.filing_date desc
+        ) as rn
+    from fin curr
+    inner join fin prev
+        on prev.ticker = curr.ticker
+       and prev.fiscal_year = curr.fiscal_year - 1
+       and prev.fiscal_quarter = 4
+       and prev.filing_date <= curr.filing_date
+),
+
 pit_dividends as (
     select
         f.financial_key,
@@ -106,7 +127,7 @@ base_metrics as (
         f.filing_date as as_of_date,
         pp.price_trade_date,
         pp.close_price_at_filing,
-        yp.prior_year_filing_date,
+        coalesce(yp.prior_year_filing_date, pfy.prior_fy_filing_date) as prior_year_filing_date,
         f.revenue_idr,
         f.net_income_idr,
         f.operating_cf_idr,
@@ -136,6 +157,8 @@ base_metrics as (
         yp.prev_total_liabilities_idr,
         yp.prev_cash_idr,
         yp.prev_working_capital_idr,
+        pfy.prior_fy_revenue_idr,
+        pfy.prior_fy_net_income_idr,
         coalesce(pd.trailing_12m_dps, 0.0) as trailing_12m_dps,
         coalesce(pd.dividend_streak_3y, 0) as dividend_streak_3y
     from fin f
@@ -147,6 +170,9 @@ base_metrics as (
     left join yoy_prev yp
         on yp.financial_key = f.financial_key
        and yp.rn = 1
+    left join prior_fy pfy
+        on pfy.financial_key = f.financial_key
+       and pfy.rn = 1
     left join pit_dividends pd
         on pd.financial_key = f.financial_key
 ),
@@ -184,11 +210,15 @@ forensic_indices as (
         case
             when b.prev_revenue_idr is not null and abs(b.prev_revenue_idr) > 0.0
             then greatest(-999.0, least(9999.0, round(((b.revenue_idr - b.prev_revenue_idr) / abs(b.prev_revenue_idr)) * 100.0, 4)))
+            when b.prior_fy_revenue_idr is not null and abs(b.prior_fy_revenue_idr) > 0.0
+            then greatest(-999.0, least(9999.0, round(((b.annualized_revenue_idr - b.prior_fy_revenue_idr) / abs(b.prior_fy_revenue_idr)) * 100.0, 4)))
             else null
         end as rev_growth_yoy_pct,
         case
             when b.prev_net_income_idr is not null and abs(b.prev_net_income_idr) > 0.0
             then greatest(-9999.0, least(9999.0, round(((b.net_income_idr - b.prev_net_income_idr) / abs(b.prev_net_income_idr)) * 100.0, 4)))
+            when b.prior_fy_net_income_idr is not null and abs(b.prior_fy_net_income_idr) > 0.0
+            then greatest(-9999.0, least(9999.0, round(((b.annualized_net_income_idr - b.prior_fy_net_income_idr) / abs(b.prior_fy_net_income_idr)) * 100.0, 4)))
             else null
         end as net_inc_growth_yoy_pct,
         case
