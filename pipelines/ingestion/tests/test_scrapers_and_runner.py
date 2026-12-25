@@ -30,6 +30,7 @@ from pipelines.ingestion.market_collector import (
     RawYFinanceFinancials,
     YFinanceMarketProvider,
     chunk_tickers,
+    infer_idx_dividend_fiscal_year,
     normalize_idx_ticker,
     normalize_yfinance_financials,
     to_yahoo_symbol,
@@ -912,6 +913,92 @@ def test_yfinance_financials_fallback_ytd_normalization_and_fixture_date_clamp()
     )
     expected_backfill_start = date(2026, 12, 25) - timedelta(days=550)
     assert captured_windows == [(expected_backfill_start, date(2026, 12, 25))]
-    assert backfill_div_starts == [expected_backfill_start]
+    assert backfill_div_starts == [date(2024, 1, 1)]
     # Disclosures stay bounded to the normal 10-day incremental window even during 550d backfill.
     assert backfill_disc_windows == [(date(2026, 12, 15), date(2026, 12, 25))]
+
+
+def test_idx_dividend_fiscal_year_and_business_day_dates() -> None:
+    """Verify IDX RUPST/interim FY inference and Mon-Fri cum/recording/payment dates."""
+    # Real 2024-2026 IDX dividend schedule edge cases across tracked issuers:
+    bbca_2026 = [date(2026, 3, 30), date(2026, 6, 17), date(2026, 8, 31), date(2026, 11, 30)]
+    assert infer_idx_dividend_fiscal_year(date(2026, 3, 30), ticker_ex_dates=bbca_2026) == 2025
+    assert infer_idx_dividend_fiscal_year(date(2026, 6, 17), ticker_ex_dates=bbca_2026) == 2026
+    assert infer_idx_dividend_fiscal_year(date(2026, 8, 31), ticker_ex_dates=bbca_2026) == 2026
+    assert infer_idx_dividend_fiscal_year(date(2026, 11, 30), ticker_ex_dates=bbca_2026) == 2026
+    assert infer_idx_dividend_fiscal_year(date(2025, 12, 3), ticker_ex_dates=[]) == 2025
+
+    # June / early-July primary RUPST finals (no prior Mar-May dividend in that calendar year)
+    unvr_2026 = [date(2026, 6, 15), date(2026, 12, 14)]
+    unvr_2024 = [date(2024, 7, 1), date(2024, 12, 5)]
+    assert (
+        infer_idx_dividend_fiscal_year(date(2026, 6, 18), ticker_ex_dates=[date(2026, 6, 18)])
+        == 2025
+    )
+    assert infer_idx_dividend_fiscal_year(date(2026, 6, 15), ticker_ex_dates=unvr_2026) == 2025
+    assert infer_idx_dividend_fiscal_year(date(2026, 12, 14), ticker_ex_dates=unvr_2026) == 2026
+    assert infer_idx_dividend_fiscal_year(date(2024, 7, 1), ticker_ex_dates=unvr_2024) == 2023
+
+    # Late-December interims settling in early January belong to prior fiscal year
+    bmri_2026 = [date(2026, 1, 6), date(2026, 5, 11)]
+    bbri_2024 = [date(2024, 1, 2), date(2024, 3, 14)]
+    assert infer_idx_dividend_fiscal_year(date(2026, 1, 6), ticker_ex_dates=bmri_2026) == 2025
+    assert infer_idx_dividend_fiscal_year(date(2026, 5, 11), ticker_ex_dates=bmri_2026) == 2025
+    assert infer_idx_dividend_fiscal_year(date(2024, 1, 2), ticker_ex_dates=bbri_2024) == 2023
+
+    class _DividendProvider:
+        def fetch_ohlcv_batch(
+            self,
+            yahoo_symbols: Sequence[str],
+            *,
+            start_date: date,
+            end_date: date,
+        ) -> pd.DataFrame:
+            return pd.DataFrame()
+
+        def fetch_ticker_actions(
+            self,
+            yahoo_symbol: str,
+            *,
+            start_date: date,
+        ) -> tuple[pd.Series[float], pd.Series[float]]:
+            if yahoo_symbol == "BBCA.JK":
+                divs = pd.Series(
+                    [55.0, 281.0, 20.0, 25.0, 35.0],
+                    index=pd.to_datetime(
+                        ["2025-12-03", "2026-03-30", "2026-06-17", "2026-08-31", "2026-11-30"]
+                    ),
+                )
+            else:
+                divs = pd.Series(
+                    [223.17],
+                    index=pd.to_datetime(["2026-06-18"]),
+                )
+            return divs, pd.Series(dtype=float)
+
+        def fetch_ticker_financials(self, yahoo_symbol: str) -> RawYFinanceFinancials:
+            raise NotImplementedError
+
+    collector = MarketCollector(provider=_DividendProvider(), sleep_fn=lambda _: None)
+    df = collector.collect_dividends_and_splits(["BBCA", "TLKM"], start_date=date(2025, 1, 1))
+    rows_by_key = {(r["ticker"], r["ex_date"]): r for r in df.to_dict(orient="records")}
+
+    # BBCA Rp281 (Monday ex-date 2026-03-30) -> FY 2025 & Friday cum-date 2026-03-27
+    bbca_final = rows_by_key[("BBCA", "2026-03-30")]
+    assert bbca_final["fiscal_year"] == 2025.0
+    assert bbca_final["cum_date"] == "2026-03-27"
+    assert bbca_final["recording_date"] == "2026-03-31"
+
+    # BBCA Rp20 (June 2026 after March final) -> FY 2026 Q1 interim
+    assert rows_by_key[("BBCA", "2026-06-17")]["fiscal_year"] == 2026.0
+    assert rows_by_key[("BBCA", "2026-11-30")]["cum_date"] == "2026-11-27"
+
+    # TLKM Rp223.17 (June 2026 primary RUPST final) -> FY 2025
+    assert rows_by_key[("TLKM", "2026-06-18")]["fiscal_year"] == 2025.0
+
+    # Every cum_date, recording_date, and payment_date must be Mon-Fri (weekday < 5)
+    for rec in df.to_dict(orient="records"):
+        for col in ("cum_date", "recording_date", "payment_date"):
+            assert date.fromisoformat(str(rec[col])).weekday() < 5, (
+                f"{rec['ticker']} {col}={rec[col]} fell on a weekend"
+            )

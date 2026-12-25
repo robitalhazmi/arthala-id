@@ -300,3 +300,81 @@ def test_dbt_silver_and_gold_pipeline_and_forensic_formulas(
         assert fb_feat[4] <= fb_feat[3]  # Zero look-ahead leakage
         assert float(fb_scr[0]) == pytest.approx(expected_rev_g, rel=1e-4)
         assert float(fb_scr[1]) == pytest.approx(expected_ni_g, rel=1e-4)
+
+    # Regression: Silver fct_corporate_actions deduplicates legacy weekend-shifted cum_dates,
+    # infers IDX fiscal_year (RUPST Mar-Jun final -> FY Y-1; post-final June interim -> FY Y),
+    # and derives payout_ratio_pct from fct_quarterly_financials EPS when NULL.
+    with duckdb.connect(str(duckdb_path), read_only=False) as con:
+        con.execute(
+            """
+            CREATE OR REPLACE VIEW stg_idx_dividends AS
+            SELECT * FROM (VALUES
+                -- Legacy Sunday cum_date + corrected Friday cum_date for BBCA Rp281 ex-date
+                (
+                    'BBCA', 'CASH_DIVIDEND', 2026, 281.0, NULL::DOUBLE, 'IDR',
+                    DATE '2026-03-29', DATE '2026-03-30', DATE '2026-03-31',
+                    DATE '2026-04-17', NULL::DOUBLE
+                ),
+                (
+                    'BBCA', 'CASH_DIVIDEND', 2025, 281.0, NULL::DOUBLE, 'IDR',
+                    DATE '2026-03-27', DATE '2026-03-30', DATE '2026-03-31',
+                    DATE '2026-04-17', NULL::DOUBLE
+                ),
+                -- BBCA June 2026 Q1 interim (after March final -> FY 2026)
+                (
+                    'BBCA', 'CASH_DIVIDEND', 2026, 20.0, NULL::DOUBLE, 'IDR',
+                    DATE '2026-06-16', DATE '2026-06-17', DATE '2026-06-18',
+                    DATE '2026-07-06', NULL::DOUBLE
+                ),
+                -- TLKM June 2026 primary RUPST final (no prior Mar-May dividend -> FY 2025)
+                (
+                    'TLKM', 'CASH_DIVIDEND', 2026, 223.17, NULL::DOUBLE, 'IDR',
+                    DATE '2026-06-17', DATE '2026-06-18', DATE '2026-06-19',
+                    DATE '2026-07-06', NULL::DOUBLE
+                ),
+                -- BMRI Jan 2026 late-Dec interim (-> FY 2025)
+                (
+                    'BMRI', 'CASH_DIVIDEND', 2026, 100.0, NULL::DOUBLE, 'IDR',
+                    DATE '2026-01-05', DATE '2026-01-06', DATE '2026-01-07',
+                    DATE '2026-01-26', NULL::DOUBLE
+                )
+            ) AS t(
+                ticker, action_type, fiscal_year, dividend_per_share, split_ratio,
+                currency, cum_date, ex_date, recording_date, payment_date, payout_ratio_pct
+            );
+            """
+        )
+
+    div_run = runner.invoke(
+        [
+            "run",
+            "--project-dir",
+            project_dir,
+            "--profiles-dir",
+            project_dir,
+            "--target",
+            "ci",
+            "--select",
+            "fct_corporate_actions",
+            "--vars",
+            vars_json,
+        ]
+    )
+    assert div_run.success, f"dbt dividend regression run failed: {div_run.exception}"
+
+    with duckdb.connect(str(duckdb_path), read_only=False) as con:
+        div_df = con.execute(
+            "SELECT ticker, fiscal_year, dividend_per_share, cum_date, ex_date, payout_ratio_pct "
+            "FROM fct_corporate_actions ORDER BY ticker, ex_date"
+        ).df()
+
+    assert len(div_df) == 4  # Legacy Sunday duplicate deduplicated cleanly!
+    div_map = {
+        (str(r["ticker"]), str(r["ex_date"])[:10]): r for r in div_df.to_dict(orient="records")
+    }
+    assert int(div_map[("BBCA", "2026-03-30")]["fiscal_year"]) == 2025
+    assert str(div_map[("BBCA", "2026-03-30")]["cum_date"])[:10] == "2026-03-27"
+    assert float(div_map[("BBCA", "2026-03-30")]["payout_ratio_pct"]) > 0.0
+    assert int(div_map[("BBCA", "2026-06-17")]["fiscal_year"]) == 2026
+    assert int(div_map[("TLKM", "2026-06-18")]["fiscal_year"]) == 2025
+    assert int(div_map[("BMRI", "2026-01-06")]["fiscal_year"]) == 2025

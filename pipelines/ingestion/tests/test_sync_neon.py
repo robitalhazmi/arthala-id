@@ -478,6 +478,28 @@ def test_postgres_neon_batch_writer_pgbouncer_safe_and_cli_main(
     assert [n for _, n in executed_batches] == [2, 1]
     assert len(commits) == 1
 
+    # Verify upsert_dividend_calendar prunes shifted cum_date duplicates before upserting
+    executed_batches.clear()
+    div_sample: list[tuple[Any, ...]] = [
+        (
+            "BBCA",
+            2025,
+            281.0,
+            "IDR",
+            date(2026, 3, 27),
+            date(2026, 3, 30),
+            date(2026, 3, 31),
+            date(2026, 4, 17),
+            60.19,
+            None,
+        ),
+    ]
+    assert pg_writer.upsert_dividend_calendar(div_sample) == 1
+    assert pg_writer.upsert_dividend_calendar([]) == 0
+    assert len(executed_batches) == 2
+    assert "DELETE FROM fct_dividend_calendar" in executed_batches[0][0]
+    assert "INSERT INTO fct_dividend_calendar" in executed_batches[1][0]
+
     # Verify build_source_reader fallback when DuckDB file does not exist
     empty_settings = NeonSyncSettings(DBT_DUCKDB_PATH=str(tmp_path / "missing.duckdb"))
     auto_reader = build_source_reader(empty_settings, env_mode="prod", source_mode="auto")

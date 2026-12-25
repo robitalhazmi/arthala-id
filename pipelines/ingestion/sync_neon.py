@@ -202,6 +202,14 @@ ON CONFLICT (ticker, fiscal_year, fiscal_quarter) DO UPDATE SET
     filing_date = EXCLUDED.filing_date;
 """
 
+SQL_PRUNE_SHIFTED_DIVIDEND_CUM_DATE = """
+DELETE FROM fct_dividend_calendar
+WHERE ticker = %s
+  AND ex_date = %s
+  AND dividend_per_share = %s
+  AND cum_date <> %s;
+"""
+
 SQL_UPSERT_DIVIDEND_CALENDAR = """
 INSERT INTO fct_dividend_calendar (
     ticker,
@@ -706,7 +714,28 @@ class PostgresNeonBatchWriter:
         return self._execute_chunks(SQL_UPSERT_QUARTERLY_FINANCIALS, rows)
 
     def upsert_dividend_calendar(self, rows: Sequence[tuple[Any, ...]]) -> int:
-        return self._execute_chunks(SQL_UPSERT_DIVIDEND_CALENDAR, rows)
+        if not rows:
+            return 0
+        # Surgically remove legacy weekend-shifted cum_date duplicates for the exact same
+        # (ticker, ex_date, dividend_per_share) before upserting corrected business-day rows.
+        prune_params = [
+            (r[0], r[5], r[2], r[4]) for r in rows if r[5] is not None and r[4] is not None
+        ]
+        with psycopg.connect(self._postgres_url, prepare_threshold=None) as conn:
+            with conn.cursor() as cur:
+                if prune_params:
+                    for offset in range(0, len(prune_params), self._chunk_size):
+                        cur.executemany(
+                            SQL_PRUNE_SHIFTED_DIVIDEND_CUM_DATE,
+                            prune_params[offset : offset + self._chunk_size],
+                        )
+                for offset in range(0, len(rows), self._chunk_size):
+                    cur.executemany(
+                        SQL_UPSERT_DIVIDEND_CALENDAR,
+                        rows[offset : offset + self._chunk_size],
+                    )
+            conn.commit()
+        return len(rows)
 
     def upsert_screener_latest(self, rows: Sequence[tuple[Any, ...]]) -> int:
         return self._execute_chunks(SQL_UPSERT_MART_SCREENER_LATEST, rows)
