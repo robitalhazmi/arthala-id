@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import json
 import os
 import ssl
@@ -53,6 +54,15 @@ WORKER_ALERTS_DEFERRED_FREE_TOTAL = Counter(
 WORKER_LAST_MESSAGE_TIMESTAMP = Gauge(
     "worker_last_kafka_message_timestamp_seconds",
     "Unix timestamp of the most recent Kafka message consumed by arthala-worker",
+)
+WORKER_KAFKA_CONNECTED = Gauge(
+    "worker_kafka_connected",
+    "1 when arthala-worker has an active Kafka consumer connection, else 0",
+)
+WORKER_KAFKA_RECONNECTS_TOTAL = Counter(
+    "worker_kafka_reconnects_total",
+    "Total Kafka consumer connect/reconnect failures handled by the backoff supervisor",
+    labelnames=("reason",),
 )
 
 
@@ -400,6 +410,7 @@ class KafkaAlertConsumer:
                 self._audit_producer,
                 self._settings.kafka_topic_alerts,
             )
+        WORKER_KAFKA_CONNECTED.set(1)
         logger.info(
             "worker.kafka_consumer_started",
             bootstrap_servers=self._settings.kafka_bootstrap_servers,
@@ -408,12 +419,18 @@ class KafkaAlertConsumer:
         )
 
     async def stop(self) -> None:
+        WORKER_KAFKA_CONNECTED.set(0)
+        self._processor._audit = None
         if self._consumer is not None:
-            await self._consumer.stop()
+            consumer = self._consumer
             self._consumer = None
+            with contextlib.suppress(Exception):
+                await consumer.stop()
         if self._audit_producer is not None:
-            await self._audit_producer.stop()
+            producer = self._audit_producer
             self._audit_producer = None
+            with contextlib.suppress(Exception):
+                await producer.stop()
         logger.info("worker.kafka_consumer_stopped")
 
     async def _iter_records(self) -> AsyncIterator[IncomingKafkaRecord]:

@@ -7,6 +7,7 @@ import base64
 import json
 import logging
 import ssl
+import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -20,11 +21,16 @@ from cryptography.x509.oid import NameOID
 from apps.worker.worker.anomaly_rules import AlertRuleEngine
 from apps.worker.worker.config import WorkerSettings
 from apps.worker.worker.kafka_consumer import (
+    WORKER_KAFKA_CONNECTED,
+    WORKER_KAFKA_RECONNECTS_TOTAL,
     IncomingKafkaRecord,
     WorkerEventProcessor,
     build_kafka_ssl_context,
 )
-from apps.worker.worker.main import configure_worker_logging
+from apps.worker.worker.main import (
+    configure_worker_logging,
+    run_kafka_consumer_with_backoff,
+)
 from apps.worker.worker.telegram_bot import TelegramCommandService
 
 PRO_USER_ID = "aaaa1111-1111-1111-1111-111111111111"
@@ -579,3 +585,117 @@ def test_worker_mtls_ssl_context_and_250m_ram_dependency_isolation(tmp_path: Pat
                     assert banned not in stripped, (
                         f"250m VPS RAM guardrail violation: {py_file.name} imports '{banned}'"
                     )
+
+
+def test_kafka_backoff_supervisor_recovers_and_stops_promptly() -> None:
+    """Verify exponential backoff reconnect, mid-stream recovery, empty-broker mode, & fast stop."""
+
+    class _FlakyKafkaConsumer:
+        def __init__(self) -> None:
+            self.start_attempts = 0
+            self.run_sessions = 0
+            self.stop_calls = 0
+
+        async def start(self) -> None:
+            self.start_attempts += 1
+            if self.start_attempts == 1:
+                raise ConnectionError("broker DNS NXDOMAIN")
+            if self.start_attempts == 2:
+                raise OSError("temporary network reset")
+            WORKER_KAFKA_CONNECTED.set(1)
+
+        async def run_until_stopped(self, stop_event: asyncio.Event) -> None:
+            self.run_sessions += 1
+            if self.run_sessions == 1:
+                raise RuntimeError("mid-stream broker disconnect")
+            stop_event.set()
+
+        async def stop(self) -> None:
+            self.stop_calls += 1
+            WORKER_KAFKA_CONNECTED.set(0)
+            if self.stop_calls == 1:
+                raise RuntimeError("secondary teardown error")
+
+    async def _run() -> None:
+        # 1. Fails start twice, recovers, survives mid-stream error, then stops cleanly.
+        before_conn_err = WORKER_KAFKA_RECONNECTS_TOTAL.labels(
+            reason="ConnectionError"
+        )._value.get()
+        before_runtime_err = WORKER_KAFKA_RECONNECTS_TOTAL.labels(
+            reason="RuntimeError"
+        )._value.get()
+
+        consumer = _FlakyKafkaConsumer()
+        stop_event = asyncio.Event()
+        await run_kafka_consumer_with_backoff(
+            consumer,
+            stop_event=stop_event,
+            bootstrap_servers="broker.example:26713",
+            initial_backoff_seconds=0.01,
+            max_backoff_seconds=0.02,
+        )
+        assert consumer.start_attempts == 4
+        assert consumer.run_sessions == 2
+        assert consumer.stop_calls == 4
+        assert WORKER_KAFKA_CONNECTED._value.get() == 0.0
+        assert (
+            WORKER_KAFKA_RECONNECTS_TOTAL.labels(reason="ConnectionError")._value.get()
+            == before_conn_err + 1
+        )
+        assert (
+            WORKER_KAFKA_RECONNECTS_TOTAL.labels(reason="RuntimeError")._value.get()
+            == before_runtime_err + 1
+        )
+
+        # 2. SIGTERM / stop_event interrupts a 30s backoff wait immediately (< 1s).
+        class _AlwaysDownConsumer:
+            def __init__(self) -> None:
+                self.starts = 0
+                self.stops = 0
+
+            async def start(self) -> None:
+                self.starts += 1
+                raise ConnectionError("broker offline")
+
+            async def run_until_stopped(self, stop_event: asyncio.Event) -> None:
+                await stop_event.wait()
+
+            async def stop(self) -> None:
+                self.stops += 1
+
+        down_consumer = _AlwaysDownConsumer()
+        interrupt_event = asyncio.Event()
+
+        async def _trigger_stop() -> None:
+            await asyncio.sleep(0.05)
+            interrupt_event.set()
+
+        t0 = time.monotonic()
+        stopper = asyncio.create_task(_trigger_stop())
+        await run_kafka_consumer_with_backoff(
+            down_consumer,
+            stop_event=interrupt_event,
+            bootstrap_servers="offline.example:26713",
+            initial_backoff_seconds=30.0,
+            max_backoff_seconds=60.0,
+        )
+        await stopper
+        elapsed = time.monotonic() - t0
+        assert down_consumer.starts == 1
+        assert down_consumer.stops == 1
+        assert elapsed < 1.0
+
+        # 3. Blank bootstrap servers cleanly disables Kafka while keeping worker alive.
+        idle_consumer = _AlwaysDownConsumer()
+        idle_stop = asyncio.Event()
+        idle_stop.set()
+        await run_kafka_consumer_with_backoff(
+            idle_consumer,
+            stop_event=idle_stop,
+            bootstrap_servers="   ",
+        )
+        assert idle_consumer.starts == 0
+        assert idle_consumer.stops == 0
+        assert WORKER_KAFKA_CONNECTED._value.get() == 0.0
+
+    asyncio.run(_run())
