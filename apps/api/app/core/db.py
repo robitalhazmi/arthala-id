@@ -523,6 +523,12 @@ class PostgresApiRepository:
                 filing_date
             FROM fct_quarterly_financials
             WHERE ticker = %s
+              AND (
+                  filing_date IS NULL
+                  OR filing_date >= (
+                      make_date(fiscal_year, fiscal_quarter * 3, 1) + INTERVAL '1 month'
+                  )::date
+              )
             ORDER BY fiscal_year DESC, fiscal_quarter DESC
             LIMIT %s;
         """

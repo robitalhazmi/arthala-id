@@ -781,3 +781,90 @@ def test_yfinance_financials_fallback_ytd_normalization_and_fixture_date_clamp()
     assert fin_summary.rows_valid == 4
     assert fin_summary.rows_quarantined == 0
     assert fin_summary.watermark_value == "2026-Q3"
+
+    # 4. Verify PSAK 2 direct-method operating cash flow extraction ('... Direct')
+    q_cf_direct = pd.DataFrame(
+        {q1: [11e12], q2: [12e12], q3: [13e12]},
+        index=["Cash Flowsfromusedin Operating Activities Direct"],
+    )
+    a_cf_direct = pd.DataFrame(
+        {fy25: [48e12]},
+        index=["Cash Flowsfromusedin Operating Activities Direct"],
+    )
+    raw_direct = RawYFinanceFinancials(
+        quarterly_income=q_inc,
+        quarterly_balance=q_bal,
+        quarterly_cashflow=q_cf_direct,
+        annual_income=a_inc,
+        annual_balance=a_bal,
+        annual_cashflow=a_cf_direct,
+        info={"financialCurrency": "IDR", "sharesOutstanding": 123_275_000_000},
+    )
+    direct_rows = normalize_yfinance_financials("ASII", raw_direct, as_of_date=date(2026, 12, 25))
+    direct_by_q = {(r["fiscal_year"], r["fiscal_quarter"]): r for r in direct_rows}
+    assert direct_by_q[(2025, 4)]["operating_cf_idr"] == 48e12
+    assert direct_by_q[(2026, 3)]["operating_cf_idr"] == 36e12
+
+    # 5. Verify holiday/same-day OHLCV lookback stays >= 10 days & uses actual max(trade_date)
+    captured_windows: list[tuple[date, date]] = []
+
+    class _HolidayAwareMarketProvider:
+        def fetch_ohlcv_batch(
+            self,
+            yahoo_symbols: Sequence[str],
+            *,
+            start_date: date,
+            end_date: date,
+        ) -> pd.DataFrame:
+            captured_windows.append((start_date, end_date))
+            # Return latest trading day Dec 23 when lookback covers Dec 15..25 (Christmas closed)
+            idx = pd.DatetimeIndex(["2026-12-23"])
+            return pd.DataFrame(
+                {
+                    "Open": [5925.0],
+                    "High": [6000.0],
+                    "Low": [5900.0],
+                    "Close": [5950.0],
+                    "Adj Close": [5950.0],
+                    "Volume": [97_000_000],
+                },
+                index=idx,
+            )
+
+        def fetch_ticker_actions(
+            self,
+            yahoo_symbol: str,
+            *,
+            start_date: date,
+        ) -> tuple[pd.Series[float], pd.Series[float]]:
+            return pd.Series(dtype=float), pd.Series(dtype=float)
+
+        def fetch_ticker_financials(self, yahoo_symbol: str) -> RawYFinanceFinancials:
+            return raw_direct
+
+    holiday_runs = InMemoryRunStore()
+    seed_rid = holiday_runs.start_run("idx_ohlcv")
+    holiday_runs.finish_run(
+        seed_rid,
+        status="SUCCESS",
+        rows_processed=8,
+        rows_quarantined=0,
+        watermark_value="2026-12-25",
+    )
+    holiday_runner = IngestionRunner(
+        run_store=holiday_runs,
+        bronze_writer=BronzeParquetWriter(settings=r2_cfg, s3_client=InMemoryS3Bucket()),
+        quarantine_writer=QuarantineWriter(settings=r2_cfg, s3_client=InMemoryS3Bucket()),
+        market_collector=MarketCollector(
+            provider=_HolidayAwareMarketProvider(), sleep_fn=lambda _: None
+        ),
+        idx_collector=_BlockedIdx(sleep_fn=lambda _: None),
+    )
+    holiday_summaries = holiday_runner.run_all(
+        tickers=["BBCA"],
+        as_of_date=date(2026, 12, 25),
+        mode="auto",
+    )
+    assert captured_windows == [(date(2026, 12, 15), date(2026, 12, 25))]
+    ohlcv_sum = next(s for s in holiday_summaries if s.pipeline_name == "idx_ohlcv")
+    assert ohlcv_sum.watermark_value == "2026-12-23"

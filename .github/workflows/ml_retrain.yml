@@ -60,6 +60,11 @@ on:
         required: false
         type: boolean
         default: false
+      force_promote:
+        description: "Operator override to promote @staging -> @production (e.g. after feature/calibration upgrades)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -114,6 +119,7 @@ jobs:
       ML_MIN_IMPROVEMENT: ${{ inputs.min_improvement || '0.0' }}
       ML_ALLOW_TIE_BRIER: ${{ inputs.allow_tie_brier == true && 'true' || 'false' }}
       ML_DRY_RUN_PROMOTE: ${{ inputs.dry_run_promote == true && 'true' || 'false' }}
+      ML_FORCE_PROMOTE: ${{ inputs.force_promote == true && 'true' || 'false' }}
 
     steps:
       - name: Checkout repository
@@ -222,6 +228,9 @@ jobs:
           fi
           if [ "${ML_DRY_RUN_PROMOTE}" = "true" ]; then
             flags+=(--dry-run)
+          fi
+          if [ "${ML_FORCE_PROMOTE}" = "true" ]; then
+            flags+=(--force)
           fi
           uv run python -m pipelines.ml.promote "${flags[@]}"
 

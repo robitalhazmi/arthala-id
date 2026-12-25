@@ -191,15 +191,22 @@ forensic_indices as (
             then greatest(-9999.0, least(9999.0, round(((b.net_income_idr - b.prev_net_income_idr) / abs(b.prev_net_income_idr)) * 100.0, 4)))
             else null
         end as net_inc_growth_yoy_pct,
-        coalesce(
-            greatest(0.0, least(100.0, round((b.trailing_12m_dps / nullif(b.close_price_at_filing, 0.0)) * 100.0, 4))),
-            0.0
-        ) as dividend_yield_pct,
+        case
+            when b.close_price_at_filing is not null and b.close_price_at_filing > 0.0
+            then greatest(0.0, least(100.0, round((b.trailing_12m_dps / b.close_price_at_filing) * 100.0, 4)))
+            else 0.0
+        end as dividend_yield_pct,
 
         -- 1. Cash-Flow Quality (Accruals Ratio)
         greatest(
             -10.0,
-            least(10.0, round((b.annualized_net_income_idr - b.annualized_operating_cf_idr) / nullif(b.total_assets_idr, 0.0), 6))
+            least(
+                10.0,
+                coalesce(
+                    round((b.annualized_net_income_idr - b.annualized_operating_cf_idr) / nullif(b.total_assets_idr, 0.0), 6),
+                    0.0
+                )
+            )
         ) as accruals_ratio,
 
         -- 2. Altman Z''-Score (Emerging Market + Indonesian Banking Adaptation)
@@ -216,70 +223,77 @@ forensic_indices as (
             else coalesce(b.total_equity_idr / nullif(b.total_liabilities_idr, 0.0), 5.0)
         end as altman_x4,
 
-        -- 3. Beneish M-Score component indices (clamped [0.2, 5.0], neutral 1.0 when prior year missing)
-        coalesce(
-            greatest(
-                0.2,
-                least(
-                    5.0,
+        -- 3. Beneish M-Score component indices (clamped [0.2, 5.0]; coalesce INSIDE least/greatest
+        -- because DuckDB/Postgres LEAST(5.0, NULL) ignores NULL and returns 5.0 instead of NULL)
+        greatest(
+            0.2,
+            least(
+                5.0,
+                coalesce(
                     (greatest(b.working_capital_idr - b.cash_and_equivalents_idr, 0.0) / nullif(b.revenue_idr, 0.0))
-                    / nullif(greatest(b.prev_working_capital_idr - b.prev_cash_idr, 0.0) / nullif(b.prev_revenue_idr, 0.0), 0.0)
+                    / nullif(greatest(b.prev_working_capital_idr - b.prev_cash_idr, 0.0) / nullif(b.prev_revenue_idr, 0.0), 0.0),
+                    1.0
                 )
-            ),
-            1.0
+            )
         ) as beneish_dsri,
-        coalesce(
-            greatest(
-                0.2,
-                least(
-                    5.0,
+        greatest(
+            0.2,
+            least(
+                5.0,
+                coalesce(
                     (b.prev_ebit_idr / nullif(b.prev_revenue_idr, 0.0))
-                    / nullif(b.ebit_idr / nullif(b.revenue_idr, 0.0), 0.0)
+                    / nullif(b.ebit_idr / nullif(b.revenue_idr, 0.0), 0.0),
+                    1.0
                 )
-            ),
-            1.0
+            )
         ) as beneish_gmi,
-        coalesce(
-            greatest(
-                0.2,
-                least(
-                    5.0,
+        greatest(
+            0.2,
+            least(
+                5.0,
+                coalesce(
                     (1.0 - ((b.cash_and_equivalents_idr + greatest(b.working_capital_idr, 0.0)) / nullif(b.total_assets_idr, 0.0)))
-                    / nullif(1.0 - ((b.prev_cash_idr + greatest(b.prev_working_capital_idr, 0.0)) / nullif(b.prev_total_assets_idr, 0.0)), 0.0)
+                    / nullif(1.0 - ((b.prev_cash_idr + greatest(b.prev_working_capital_idr, 0.0)) / nullif(b.prev_total_assets_idr, 0.0)), 0.0),
+                    1.0
                 )
-            ),
-            1.0
+            )
         ) as beneish_aqi,
-        coalesce(
-            greatest(0.2, least(5.0, b.revenue_idr / nullif(b.prev_revenue_idr, 0.0))),
-            1.0
+        greatest(
+            0.2,
+            least(5.0, coalesce(b.revenue_idr / nullif(b.prev_revenue_idr, 0.0), 1.0))
         ) as beneish_sgi,
         1.0 as beneish_depi,
-        coalesce(
-            greatest(
-                0.2,
-                least(
-                    5.0,
+        greatest(
+            0.2,
+            least(
+                5.0,
+                coalesce(
                     ((b.revenue_idr - b.ebit_idr) / nullif(b.revenue_idr, 0.0))
-                    / nullif((b.prev_revenue_idr - b.prev_ebit_idr) / nullif(b.prev_revenue_idr, 0.0), 0.0)
+                    / nullif((b.prev_revenue_idr - b.prev_ebit_idr) / nullif(b.prev_revenue_idr, 0.0), 0.0),
+                    1.0
                 )
-            ),
-            1.0
+            )
         ) as beneish_sgai,
         greatest(
             -1.0,
-            least(1.0, (b.annualized_net_income_idr - b.annualized_operating_cf_idr) / nullif(b.total_assets_idr, 0.0))
-        ) as beneish_tata,
-        coalesce(
-            greatest(
-                0.2,
-                least(
-                    5.0,
-                    (b.total_liabilities_idr / nullif(b.total_assets_idr, 0.0))
-                    / nullif(b.prev_total_liabilities_idr / nullif(b.prev_total_assets_idr, 0.0), 0.0)
+            least(
+                1.0,
+                coalesce(
+                    (b.annualized_net_income_idr - b.annualized_operating_cf_idr) / nullif(b.total_assets_idr, 0.0),
+                    0.0
                 )
-            ),
-            1.0
+            )
+        ) as beneish_tata,
+        greatest(
+            0.2,
+            least(
+                5.0,
+                coalesce(
+                    (b.total_liabilities_idr / nullif(b.total_assets_idr, 0.0))
+                    / nullif(b.prev_total_liabilities_idr / nullif(b.prev_total_assets_idr, 0.0), 0.0),
+                    1.0
+                )
+            )
         ) as beneish_lvgi,
 
         -- 4. Short-Term Debt Maturity Pressure
@@ -287,7 +301,10 @@ forensic_indices as (
             0.0,
             least(
                 100.0,
-                round(b.short_term_debt_idr / greatest(b.cash_and_equivalents_idr + b.operating_cf_idr, 1.0), 4)
+                coalesce(
+                    round(b.short_term_debt_idr / greatest(b.cash_and_equivalents_idr + b.operating_cf_idr, 1.0), 4),
+                    0.0
+                )
             )
         ) as short_term_debt_pressure
     from base_metrics b

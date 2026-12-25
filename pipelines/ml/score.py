@@ -379,8 +379,24 @@ def load_production_model(
         ) from s3_exc
 
 
-def select_latest_features_per_ticker(features_df: pd.DataFrame) -> pd.DataFrame:
-    """Deduplicate Gold ``feat_distress_anomaly`` to the single latest quarter per IDX ticker."""
+def _quarter_close_next_day(fiscal_year: int, fiscal_quarter: int) -> date:
+    """Return the earliest valid filing date after ``(fiscal_year, fiscal_quarter)`` closes."""
+    if fiscal_quarter >= 4:
+        return date(fiscal_year + 1, 1, 1)
+    return date(fiscal_year, fiscal_quarter * 3 + 1, 1)
+
+
+def select_latest_features_per_ticker(
+    features_df: pd.DataFrame,
+    *,
+    as_of_date: date | None = None,
+) -> pd.DataFrame:
+    """Deduplicate Gold ``feat_distress_anomaly`` to the single latest valid quarter per ticker.
+
+    Drops premature filings dated before the fiscal quarter closes (e.g. a stale synthetic
+    ``2026-Q4`` row dated ``2026-12-28``) and, when ``as_of_date`` is supplied, filters
+    ``filing_date <= as_of_date`` to stay point-in-time consistent with ``mart_screener_snapshot``.
+    """
     if features_df.empty:
         return features_df.copy()
 
@@ -392,6 +408,28 @@ def select_latest_features_per_ticker(features_df: pd.DataFrame) -> pd.DataFrame
     df = df[df["ticker"] != ""].copy()
     if df.empty:
         return df
+
+    if "filing_date" in df.columns:
+        parsed_fdt = pd.to_datetime(df["filing_date"], errors="coerce")
+        valid_mask = pd.Series(True, index=df.index, dtype=bool)
+        if {"fiscal_year", "fiscal_quarter"}.issubset(df.columns):
+            fy_vals = pd.to_numeric(df["fiscal_year"], errors="coerce")
+            fq_vals = pd.to_numeric(df["fiscal_quarter"], errors="coerce")
+            for idx_val in df.index:
+                fdt_ts = parsed_fdt.loc[idx_val]
+                fy_raw = fy_vals.loc[idx_val]
+                fq_raw = fq_vals.loc[idx_val]
+                if pd.notna(fdt_ts) and pd.notna(fy_raw) and pd.notna(fq_raw):
+                    fq_int = int(fq_raw)
+                    if fq_int in {1, 2, 3, 4}:
+                        min_filing = _quarter_close_next_day(int(fy_raw), fq_int)
+                        if pd.Timestamp(fdt_ts).date() < min_filing:
+                            valid_mask.loc[idx_val] = False
+        if as_of_date is not None:
+            valid_mask = valid_mask & (parsed_fdt.isna() | (parsed_fdt.dt.date <= as_of_date))
+        df = df[valid_mask].copy()
+        if df.empty:
+            return df
 
     sort_cols: list[str] = ["ticker"]
     for col in ("fiscal_year", "fiscal_quarter"):
@@ -670,6 +708,7 @@ class BatchDistressScorer:
         top_k: int = 3,
         allow_missing_model: bool = False,
         write_predictions_s3: bool = False,
+        as_of_date: date | None = None,
     ) -> BatchScoreSummary:
         """Score latest IDX tickers with the active production model and update Neon."""
         run_id = self._run_store.start_run(PIPELINE_NAME_BATCH_SCORE)
@@ -702,8 +741,12 @@ class BatchDistressScorer:
                     watermark_value="no_production_model",
                 )
 
+            resolved_as_of = as_of_date or datetime.now(tz=UTC).date()
             raw_features = self._feature_reader.load_features()
-            latest_features = select_latest_features_per_ticker(raw_features)
+            latest_features = select_latest_features_per_ticker(
+                raw_features,
+                as_of_date=resolved_as_of,
+            )
 
             if latest_features.empty:
                 wm = f"{datetime.now(tz=UTC).date().isoformat()}|{prod_model.model_version}"

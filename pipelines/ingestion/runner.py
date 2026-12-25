@@ -494,16 +494,17 @@ class IngestionRunner:
     ) -> list[SourceIngestionSummary]:
         """Run all 5 Bronze ingestion pipelines with watermark tracking."""
         resolved_date = as_of_date or datetime.now(tz=UTC).date()
-        resolved_year = fiscal_year or resolved_date.year
-        resolved_quarter = fiscal_quarter or max(1, min(4, (resolved_date.month - 1) // 3 + 1))
+        default_fy, default_fq = _latest_completed_fiscal_quarter(resolved_date)
+        resolved_year = fiscal_year or default_fy
+        resolved_quarter = fiscal_quarter or default_fq
         norm_tickers = [normalize_idx_ticker(t) for t in tickers if normalize_idx_ticker(t)]
 
         ohlcv_wm = self._run_store.get_latest_watermark("idx_ohlcv")
-        start_dt = (
-            date.fromisoformat(ohlcv_wm[:10])
-            if ohlcv_wm and len(ohlcv_wm) >= 10
-            else (resolved_date - timedelta(days=7))
-        )
+        min_ohlcv_start = resolved_date - timedelta(days=10)
+        if ohlcv_wm and len(ohlcv_wm) >= 10:
+            start_dt = min(date.fromisoformat(ohlcv_wm[:10]), min_ohlcv_start)
+        else:
+            start_dt = min_ohlcv_start
 
         if mode == "fixtures":
             ohlcv_df = build_fixture_ohlcv(norm_tickers, as_of_date=resolved_date)
@@ -585,6 +586,14 @@ class IngestionRunner:
             )
 
         iso_wm = resolved_date.isoformat()
+        ohlcv_latest_wm = iso_wm
+        if not ohlcv_df.empty and "trade_date" in ohlcv_df.columns:
+            parsed_trade_dates = pd.to_datetime(ohlcv_df["trade_date"], errors="coerce").dropna()
+            if not parsed_trade_dates.empty:
+                max_td = parsed_trade_dates.max()
+                if isinstance(max_td, pd.Timestamp):
+                    ohlcv_latest_wm = max_td.date().isoformat()
+
         fin_wm = f"{resolved_year}-Q{resolved_quarter}"
         if (
             not fin_df.empty
@@ -603,7 +612,7 @@ class IngestionRunner:
                 pipeline_name="idx_ohlcv",
                 schema=PriceSchema,
                 partition_date=resolved_date,
-                watermark_value=iso_wm,
+                watermark_value=ohlcv_latest_wm,
                 write_fn=self._bronze_writer.write_ohlcv,
             ),
             self._ingest_dataframe(
@@ -652,6 +661,14 @@ class IngestionRunner:
                 watermark_value=s.watermark_value,
             )
         return summaries
+
+
+def _latest_completed_fiscal_quarter(as_of: date) -> tuple[int, int]:
+    """Return the most recently closed ``(fiscal_year, fiscal_quarter)`` as of ``as_of``."""
+    completed_q = (as_of.month - 1) // 3
+    if completed_q == 0:
+        return as_of.year - 1, 4
+    return as_of.year, completed_q
 
 
 def _try_or_fallback(

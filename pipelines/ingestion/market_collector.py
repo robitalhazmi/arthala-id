@@ -155,11 +155,15 @@ class YFinanceMarketProvider:
 
         ticker_obj = yf.Ticker(yahoo_symbol)
 
-        def _safe_frame(attr: str) -> pd.DataFrame:
+        errors: list[Exception] = []
+
+        def _safe_frame(attr: str, *, track_error: bool = False) -> pd.DataFrame:
             try:
                 value = getattr(ticker_obj, attr)
                 return value if isinstance(value, pd.DataFrame) else pd.DataFrame()
-            except Exception:
+            except Exception as exc:
+                if track_error:
+                    errors.append(exc)
                 return pd.DataFrame()
 
         try:
@@ -168,13 +172,23 @@ class YFinanceMarketProvider:
         except Exception:
             info = {}
 
+        q_inc = _safe_frame("quarterly_income_stmt", track_error=True)
+        q_bal = _safe_frame("quarterly_balance_sheet")
+        q_cf = _safe_frame("quarterly_cashflow")
+        a_inc = _safe_frame("income_stmt", track_error=True)
+        a_bal = _safe_frame("balance_sheet")
+        a_cf = _safe_frame("cashflow")
+
+        if q_inc.empty and a_inc.empty and errors:
+            raise errors[0]
+
         return RawYFinanceFinancials(
-            quarterly_income=_safe_frame("quarterly_income_stmt"),
-            quarterly_balance=_safe_frame("quarterly_balance_sheet"),
-            quarterly_cashflow=_safe_frame("quarterly_cashflow"),
-            annual_income=_safe_frame("income_stmt"),
-            annual_balance=_safe_frame("balance_sheet"),
-            annual_cashflow=_safe_frame("cashflow"),
+            quarterly_income=q_inc,
+            quarterly_balance=q_bal,
+            quarterly_cashflow=q_cf,
+            annual_income=a_inc,
+            annual_balance=a_bal,
+            annual_cashflow=a_cf,
             info=info,
         )
 
@@ -378,8 +392,12 @@ class MarketCollector:
 
         resolved_date = as_of_date or datetime.now(tz=UTC).date()
         records: list[dict[str, Any]] = []
+        ticker_idx = 0
         for batch in chunk_tickers(tickers, self._batch_size):
             for ticker in batch:
+                if ticker_idx > 0:
+                    self._sleep_fn(0.15 + _jitter_fraction() * 0.3)
+                ticker_idx += 1
                 yahoo_sym = to_yahoo_symbol(ticker)
                 try:
                     raw_fin: RawYFinanceFinancials = self._call_with_backoff(
@@ -393,9 +411,15 @@ class MarketCollector:
                         error=str(exc),
                     )
                     continue
-                records.extend(
-                    normalize_yfinance_financials(ticker, raw_fin, as_of_date=resolved_date)
+                ticker_rows = normalize_yfinance_financials(
+                    ticker, raw_fin, as_of_date=resolved_date
                 )
+                if not ticker_rows:
+                    logger.warning(
+                        "market_collector.financials_ticker_empty",
+                        ticker=ticker,
+                    )
+                records.extend(ticker_rows)
 
         if not records:
             return pd.DataFrame(columns=columns)
@@ -478,7 +502,12 @@ def _extract_period_snapshot(
     operating_cf = _lookup_statement_value(
         cashflow_df,
         period_col,
-        ("Operating Cash Flow", "Cash Flow From Continuing Operating Activities"),
+        (
+            "Operating Cash Flow",
+            "Cash Flow From Continuing Operating Activities",
+            "Cash Flowsfromusedin Operating Activities Direct",
+            "Total Cash From Operating Activities",
+        ),
     )
     if operating_cf is None:
         operating_cf = net_income

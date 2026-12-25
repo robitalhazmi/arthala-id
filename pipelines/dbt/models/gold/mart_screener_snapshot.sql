@@ -78,11 +78,11 @@ combined as (
         lf.der,
         lf.rev_growth_yoy_pct,
         lf.net_inc_growth_yoy_pct,
-        coalesce(
-            greatest(0.0, least(100.0, round((td.trailing_12m_dps / nullif(lp.close_price, 0.0)) * 100.0, 4))),
-            lf.dividend_yield_pct,
-            0.0
-        ) as dividend_yield_pct,
+        case
+            when lp.close_price is not null and lp.close_price > 0.0
+            then greatest(0.0, least(100.0, round((coalesce(td.trailing_12m_dps, 0.0) / lp.close_price) * 100.0, 4)))
+            else coalesce(lf.dividend_yield_pct, 0.0)
+        end as dividend_yield_pct,
         lf.altman_z_score,
         lf.beneish_m_score,
         lf.accruals_ratio,
