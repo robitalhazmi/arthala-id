@@ -64,6 +64,18 @@ class WorkerSettings(BaseSettings):
         default=True,
         alias="WORKER_PUBLISH_ALERT_AUDIT",
     )
+    kafka_reconnect_initial_seconds: float = Field(
+        default=5.0,
+        ge=0.05,
+        le=60.0,
+        alias="WORKER_KAFKA_RECONNECT_INITIAL_SECONDS",
+    )
+    kafka_reconnect_max_seconds: float = Field(
+        default=60.0,
+        ge=0.1,
+        le=600.0,
+        alias="WORKER_KAFKA_RECONNECT_MAX_SECONDS",
+    )
 
     # Telegram Bot (@ArthalaIDBot)
     telegram_bot_token: str = Field(default="", alias="TELEGRAM_BOT_TOKEN")

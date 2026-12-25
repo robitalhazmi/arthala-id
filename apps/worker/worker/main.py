@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import logging
 import signal
+from typing import Protocol
 
 import structlog
 from prometheus_client import start_http_server
@@ -17,10 +18,92 @@ from prometheus_client import start_http_server
 from apps.worker.worker.anomaly_rules import AlertRuleEngine
 from apps.worker.worker.config import WorkerSettings, get_worker_settings
 from apps.worker.worker.db import PostgresWorkerRepository
-from apps.worker.worker.kafka_consumer import KafkaAlertConsumer, WorkerEventProcessor
+from apps.worker.worker.kafka_consumer import (
+    WORKER_KAFKA_CONNECTED,
+    WORKER_KAFKA_RECONNECTS_TOTAL,
+    KafkaAlertConsumer,
+    WorkerEventProcessor,
+)
 from apps.worker.worker.telegram_bot import ArthalaTelegramBot, TelegramCommandService
 
 logger: structlog.stdlib.BoundLogger = structlog.get_logger(__name__)
+
+
+class KafkaConsumerLifecycleProtocol(Protocol):
+    """Minimal async lifecycle interface supervised by the backoff reconnect loop."""
+
+    async def start(self) -> None: ...
+
+    async def run_until_stopped(self, stop_event: asyncio.Event) -> None: ...
+
+    async def stop(self) -> None: ...
+
+
+async def run_kafka_consumer_with_backoff(
+    consumer: KafkaConsumerLifecycleProtocol,
+    *,
+    stop_event: asyncio.Event,
+    bootstrap_servers: str,
+    initial_backoff_seconds: float = 5.0,
+    max_backoff_seconds: float = 60.0,
+) -> None:
+    """Supervise the Kafka consumer with exponential backoff so ``@ArthalaIDBot`` stays online.
+
+    If ``bootstrap_servers`` is blank, Kafka consumption is cleanly disabled while the
+    worker continues serving Telegram commands until ``stop_event`` is set.
+    """
+    if not bootstrap_servers.strip():
+        WORKER_KAFKA_CONNECTED.set(0)
+        logger.warning("worker.kafka_consumer_disabled", reason="empty_bootstrap_servers")
+        await stop_event.wait()
+        return
+
+    base_delay = max(initial_backoff_seconds, 0.01)
+    cap_delay = max(max_backoff_seconds, base_delay)
+    backoff = base_delay
+    attempt = 0
+
+    while not stop_event.is_set():
+        connected = False
+        delay = min(backoff, cap_delay)
+        try:
+            await consumer.start()
+            connected = True
+            backoff = base_delay
+            attempt = 0
+            await consumer.run_until_stopped(stop_event)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            attempt += 1
+            reason = type(exc).__name__
+            WORKER_KAFKA_CONNECTED.set(0)
+            WORKER_KAFKA_RECONNECTS_TOTAL.labels(reason=reason).inc()
+            delay = min(backoff, cap_delay)
+            backoff = min(backoff * 2.0, cap_delay)
+            logger.warning(
+                "worker.kafka_reconnect_scheduled",
+                attempt=attempt,
+                retry_in_seconds=round(delay, 2),
+                was_connected=connected,
+                error_type=reason,
+                error=str(exc),
+            )
+        finally:
+            try:
+                await consumer.stop()
+            except Exception as stop_exc:
+                logger.warning(
+                    "worker.kafka_stop_error",
+                    error_type=type(stop_exc).__name__,
+                    error=str(stop_exc),
+                )
+
+        if stop_event.is_set():
+            break
+
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop_event.wait(), timeout=delay)
 
 
 def configure_worker_logging(log_level: str = "INFO") -> None:
@@ -92,10 +175,14 @@ async def run_worker(
     await repo.open()
     try:
         await bot.start()
-        await consumer.start()
-        await consumer.run_until_stopped(effective_stop)
+        await run_kafka_consumer_with_backoff(
+            consumer,
+            stop_event=effective_stop,
+            bootstrap_servers=cfg.kafka_bootstrap_servers,
+            initial_backoff_seconds=cfg.kafka_reconnect_initial_seconds,
+            max_backoff_seconds=cfg.kafka_reconnect_max_seconds,
+        )
     finally:
-        await consumer.stop()
         await bot.stop()
         await repo.close()
         logger.info("worker.stopped")
