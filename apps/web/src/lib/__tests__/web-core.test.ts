@@ -147,4 +147,46 @@ describe("ArthalaApiClient", () => {
       endpoint: "/v1/tickers/ZZZZ",
     } satisfies Partial<ArthalaApiError>);
   });
+
+  it("invokes globalThis.fetch without binding `this` to ArthalaApiClient (prevents browser Illegal invocation)", async () => {
+    const originalFetch = globalThis.fetch;
+    const strictBrowserFetch = function (this: unknown): Promise<Response> {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            status: "ok",
+            service: "arthala-api",
+            product: "Arthala ID",
+            author: "Robit Al Hazmi",
+            version: "0.1.0",
+            database: "ok",
+            ml_model_loaded: true,
+            active_model_version: "arthala-distress-lgbm-v3",
+            model_source: "mlflow_production",
+            timestamp_utc: "2026-12-25T00:00:00Z",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+    } as typeof fetch;
+
+    globalThis.fetch = strictBrowserFetch;
+    try {
+      const defaultClient = new ArthalaApiClient({ baseUrl: "https://api.arthala.id" });
+      const resDefault = await defaultClient.getHealth();
+      expect(resDefault.status).toBe("ok");
+
+      const explicitClient = new ArthalaApiClient({
+        baseUrl: "https://api.arthala.id",
+        fetchImpl: strictBrowserFetch,
+      });
+      const resExplicit = await explicitClient.getHealth();
+      expect(resExplicit.status).toBe("ok");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

@@ -64,7 +64,10 @@ export class ArthalaApiClient {
     const rawBase = (options?.baseUrl ?? getPublicConfig().apiBaseUrl).trim();
     this.baseUrl = rawBase.replace(/\/+$/, "");
     this.timeoutMs = options?.timeoutMs ?? 10_000;
-    this.fetchImpl = options?.fetchImpl ?? fetch;
+    // Wrap globalThis.fetch so browsers never throw `Illegal invocation`
+    // when invoking `window.fetch` through an instance property.
+    this.fetchImpl =
+      options?.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   }
 
   private async request<T>(
@@ -96,7 +99,8 @@ export class ArthalaApiClient {
     }
 
     try {
-      const response = await this.fetchImpl(url, {
+      const fetchFn = this.fetchImpl;
+      const response = await fetchFn(url, {
         ...init,
         headers,
         cache: options?.cache ?? "no-store",
