@@ -218,3 +218,85 @@ def test_dbt_silver_and_gold_pipeline_and_forensic_formulas(
         assert pq_path.exists(), f"Missing exported Lakehouse Parquet file: {pq_path}"
         loaded = pd.read_parquet(pq_path)
         assert not loaded.empty
+
+    # Regression: when free-tier feeds omit 2025-Q3 (exact YoY match missing) while audited
+    # 2025-Q4 exists with filing_date <= 2026-Q3 filing_date, YoY revenue & net-income growth
+    # fall back cleanly to annualized run-rate vs prior FY without distorting Beneish M-Score.
+    with duckdb.connect(str(duckdb_path), read_only=False) as con:
+        fy25_row = con.execute(
+            "SELECT revenue_idr, net_income_idr, filing_date FROM fct_quarterly_financials "
+            "WHERE ticker = 'BBCA' AND fiscal_year = 2025 AND fiscal_quarter = 4"
+        ).fetchone()
+        q3_26_row = con.execute(
+            "SELECT revenue_idr, net_income_idr, filing_date FROM fct_quarterly_financials "
+            "WHERE ticker = 'BBCA' AND fiscal_year = 2026 AND fiscal_quarter = 3"
+        ).fetchone()
+        assert fy25_row is not None and q3_26_row is not None
+        con.execute(
+            "DELETE FROM fct_quarterly_financials "
+            "WHERE ticker = 'BBCA' AND fiscal_year = 2025 AND fiscal_quarter = 3"
+        )
+
+    fallback_run = runner.invoke(
+        [
+            "run",
+            "--project-dir",
+            project_dir,
+            "--profiles-dir",
+            project_dir,
+            "--target",
+            "ci",
+            "--select",
+            "feat_distress_anomaly",
+            "mart_screener_snapshot",
+            "--vars",
+            vars_json,
+        ]
+    )
+    assert fallback_run.success, f"dbt fallback run failed: {fallback_run.exception}"
+
+    fallback_test = runner.invoke(
+        [
+            "test",
+            "--project-dir",
+            project_dir,
+            "--profiles-dir",
+            project_dir,
+            "--target",
+            "ci",
+            "--select",
+            "feat_distress_anomaly",
+            "mart_screener_snapshot",
+        ]
+    )
+    assert fallback_test.success, f"dbt fallback test failed: {fallback_test.exception}"
+
+    with duckdb.connect(str(duckdb_path), read_only=False) as con:
+        fb_feat = con.execute(
+            "SELECT rev_growth_yoy_pct, net_inc_growth_yoy_pct, beneish_m_score, "
+            "filing_date, prior_year_filing_date "
+            "FROM feat_distress_anomaly "
+            "WHERE ticker = 'BBCA' AND fiscal_year = 2026 AND fiscal_quarter = 3"
+        ).fetchone()
+        fb_scr = con.execute(
+            "SELECT rev_growth_yoy_pct, net_inc_growth_yoy_pct "
+            "FROM mart_screener_snapshot WHERE ticker = 'BBCA'"
+        ).fetchone()
+        assert fb_feat is not None and fb_scr is not None
+
+        expected_rev_g = round(
+            ((float(q3_26_row[0]) * (4.0 / 3.0) - float(fy25_row[0])) / abs(float(fy25_row[0])))
+            * 100.0,
+            4,
+        )
+        expected_ni_g = round(
+            ((float(q3_26_row[1]) * (4.0 / 3.0) - float(fy25_row[1])) / abs(float(fy25_row[1])))
+            * 100.0,
+            4,
+        )
+        assert float(fb_feat[0]) == pytest.approx(expected_rev_g, rel=1e-4)
+        assert float(fb_feat[1]) == pytest.approx(expected_ni_g, rel=1e-4)
+        assert float(fb_feat[2]) < -1.78  # Beneish M-Score remains uncorrupted
+        assert fb_feat[4] <= fb_feat[3]  # Zero look-ahead leakage
+        assert float(fb_scr[0]) == pytest.approx(expected_rev_g, rel=1e-4)
+        assert float(fb_scr[1]) == pytest.approx(expected_ni_g, rel=1e-4)
