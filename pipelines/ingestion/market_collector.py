@@ -198,6 +198,57 @@ def _jitter_fraction() -> float:
     return (secrets.randbelow(500)) / 1000.0
 
 
+def _previous_business_day(dt: date) -> date:
+    """Return the latest weekday (Mon-Fri) strictly before ``dt`` (IDX T-1 cum-date)."""
+    candidate = dt - timedelta(days=1)
+    while candidate.weekday() >= 5:
+        candidate -= timedelta(days=1)
+    return candidate
+
+
+def _next_business_day(dt: date) -> date:
+    """Return the earliest weekday (Mon-Fri) strictly after ``dt`` (IDX T+1 recording date)."""
+    candidate = dt + timedelta(days=1)
+    while candidate.weekday() >= 5:
+        candidate += timedelta(days=1)
+    return candidate
+
+
+def _next_or_same_business_day(dt: date) -> date:
+    """Return ``dt`` when Mon-Fri, otherwise the following Monday (bank payment date)."""
+    candidate = dt
+    while candidate.weekday() >= 5:
+        candidate += timedelta(days=1)
+    return candidate
+
+
+def infer_idx_dividend_fiscal_year(
+    ex_dt: date,
+    *,
+    ticker_ex_dates: Sequence[date] = (),
+) -> int:
+    """Infer IDX fiscal year (*Tahun Buku*) for a cash dividend from its ex-dividend date.
+
+    Follows Indonesian OJK/IDX RUPST & interim conventions (POJK 15/2020):
+    - Jan-May ex-dates belong to prior fiscal year ``Y - 1`` (either late-Dec interims
+      settling in Jan/Feb such as BMRI Jan 2026 -> FY2025, or RUPST finals in Mar-May
+      such as BBCA Rp281 Mar 2026 -> FY2025, BBRI Apr -> FY2025, ASII/BMRI May -> FY2025).
+    - June through July 10 ex-dates belong to ``Y - 1`` (late-June RUPST finals such as
+      TLKM/UNVR) UNLESS the issuer already paid a Mar-May final dividend in calendar year
+      ``Y`` (e.g., BBCA Jun 2026 Rp20 after Mar 2026 Rp281 -> FY2026 Q1 interim).
+    - Mid-July through December ex-dates belong to current fiscal year ``Y`` (interims).
+    """
+    yr = ex_dt.year
+    if ex_dt.month <= 5:
+        return yr - 1
+    if ex_dt.month == 6 or (ex_dt.month == 7 and ex_dt.day <= 10):
+        has_earlier_final = any(
+            d.year == yr and 3 <= d.month <= 5 and d < ex_dt for d in ticker_ex_dates
+        )
+        return yr if has_earlier_final else yr - 1
+    return yr
+
+
 class MarketCollector:
     """Batched EOD OHLCV & corporate actions collector with jittered retry backoff."""
 
@@ -301,23 +352,30 @@ class MarketCollector:
                         start_date=start_date,
                     ),
                 )
+                ticker_ex_dates = [pd.Timestamp(str(ts)).date() for ts in dividends.index]
                 for ts, amount in dividends.items():
                     ex_dt = pd.Timestamp(str(ts)).date()
-                    # On IDX, ex_date is T+1 trading day after cum_date; when yfinance
-                    # provides the ex-dividend timestamp, record cum_date <= ex_date.
-                    cum_dt = ex_dt - timedelta(days=1)
+                    # On IDX, cum_date is T-1 trading day (weekday) before ex_date,
+                    # recording_date is T+1 business day, and payment is ~18 calendar days out.
+                    cum_dt = _previous_business_day(ex_dt)
+                    rec_dt = _next_business_day(ex_dt)
+                    pay_dt = _next_or_same_business_day(ex_dt + timedelta(days=18))
+                    inferred_fy = infer_idx_dividend_fiscal_year(
+                        ex_dt,
+                        ticker_ex_dates=ticker_ex_dates,
+                    )
                     records.append(
                         {
                             "ticker": ticker,
                             "action_type": "CASH_DIVIDEND",
-                            "fiscal_year": float(cum_dt.year),
+                            "fiscal_year": float(inferred_fy),
                             "dividend_per_share": float(amount),
                             "split_ratio": None,
                             "currency": "IDR",
                             "cum_date": cum_dt.isoformat(),
                             "ex_date": ex_dt.isoformat(),
-                            "recording_date": (ex_dt + timedelta(days=1)).isoformat(),
-                            "payment_date": (ex_dt + timedelta(days=18)).isoformat(),
+                            "recording_date": rec_dt.isoformat(),
+                            "payment_date": pay_dt.isoformat(),
                             "payout_ratio_pct": None,
                         }
                     )

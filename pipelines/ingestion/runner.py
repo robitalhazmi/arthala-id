@@ -510,9 +510,9 @@ class IngestionRunner:
         min_ohlcv_start = resolved_date - timedelta(days=clamped_lookback)
         ohlcv_start_dt = min(wm_date, min_ohlcv_start) if wm_date is not None else min_ohlcv_start
 
-        # Pull historical dividends over at least the OHLCV backfill horizon so trailing-12M
-        # dividend yield and 3-year streaks are populated at prior filing dates.
-        div_start_dt = min(date(resolved_year, 1, 1), ohlcv_start_dt)
+        # Always slice at least 3 calendar years of dividends from yfinance's single-call
+        # dividend series so 3-year dividend streaks and full historical FY payouts stay populated.
+        div_start_dt = min(date(resolved_year - 2, 1, 1), ohlcv_start_dt)
 
         # Keep IDX disclosure queries bounded to the normal incremental window so a multi-year
         # OHLCV backfill never hammers IDX disclosure endpoints.
