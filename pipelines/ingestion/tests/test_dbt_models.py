@@ -171,6 +171,20 @@ def test_dbt_silver_and_gold_pipeline_and_forensic_formulas(
         assert int(feat_by_tkr["WSKT"]["dividend_streak_3y"]) == 0
         assert float(feat_by_tkr["WSKT"]["rev_growth_yoy_pct"]) < 0.0
 
+        # Regression: missing prior-year YoY rows (2024-Q1) must default Beneish ratios to
+        # neutral 1.0 (score ~ -2.48) instead of DuckDB LEAST(5.0, NULL) = 5.0 (score ~ 6.5).
+        first_q_df = con.execute(
+            "SELECT ticker, beneish_m_score, dividend_yield_pct FROM feat_distress_anomaly "
+            "WHERE fiscal_year = 2024 AND fiscal_quarter = 1"
+        ).df()
+        first_q_by_tkr = {str(r["ticker"]): r for r in first_q_df.to_dict(orient="records")}
+        for healthy in ("BBCA", "ASII", "TLKM", "UNVR"):
+            assert float(first_q_by_tkr[healthy]["beneish_m_score"]) < -1.78, (
+                f"{healthy} 2024-Q1 Beneish M-Score corrupted by NULL clamp: "
+                f"{first_q_by_tkr[healthy]['beneish_m_score']}"
+            )
+            assert float(first_q_by_tkr[healthy]["dividend_yield_pct"]) < 100.0
+
         # Zero lookahead leakage across all 88 issuer-quarter feature rows
         leakage_rows = con.execute(
             "SELECT count(*) FROM feat_distress_anomaly "

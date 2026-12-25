@@ -16,3 +16,8 @@ select
 from raw_source
 where ticker is not null
   and trade_date is not null
+  {% if target.name == 'prod' %}
+  -- Production Silver/Gold OHLCV strictly keeps live market bars, excluding offline
+  -- holiday fixture fallbacks ('fixtures' or legacy fixture-tagged 'idx').
+  and lower(trim(cast(source as varchar))) = 'yfinance'
+  {% endif %}

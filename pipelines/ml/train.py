@@ -865,6 +865,191 @@ def build_offline_training_dataset(
         ("GIAA", "Transportation", "Airlines", False, "distress_collapse"),
     )
 
+    # Realistic Indonesian IDX healthy baselines spanning KBMI 4 banks, value conglomerates,
+    # high-ROE consumer/telco blue chips, and zero-dividend growth tech (independent of list order).
+    healthy_profiles: dict[str, dict[str, float]] = {
+        "BBCA": {
+            "altman_z": 6.4,
+            "beneish_m": -2.55,
+            "accruals": -0.008,
+            "st_debt": 0.12,
+            "roe": 21.0,
+            "der": 4.8,
+            "lev_ratio": 0.828,
+            "rev_g": 8.5,
+            "ni_g": 11.0,
+            "eps": 465.0,
+            "per": 20.0,
+            "pbv": 4.2,
+            "div_yield": 3.6,
+        },
+        "BBRI": {
+            "altman_z": 5.8,
+            "beneish_m": -2.42,
+            "accruals": 0.012,
+            "st_debt": 0.22,
+            "roe": 18.8,
+            "der": 5.9,
+            "lev_ratio": 0.855,
+            "rev_g": 7.2,
+            "ni_g": 8.4,
+            "eps": 420.0,
+            "per": 11.0,
+            "pbv": 2.1,
+            "div_yield": 4.8,
+        },
+        "BMRI": {
+            "altman_z": 5.6,
+            "beneish_m": -2.35,
+            "accruals": 0.020,
+            "st_debt": 0.28,
+            "roe": 20.5,
+            "der": 7.7,
+            "lev_ratio": 0.885,
+            "rev_g": 9.1,
+            "ni_g": 10.5,
+            "eps": 645.0,
+            "per": 9.5,
+            "pbv": 2.0,
+            "div_yield": 8.4,
+        },
+        "BBNI": {
+            "altman_z": 5.5,
+            "beneish_m": -2.40,
+            "accruals": 0.015,
+            "st_debt": 0.25,
+            "roe": 12.8,
+            "der": 7.6,
+            "lev_ratio": 0.884,
+            "rev_g": 5.4,
+            "ni_g": 6.2,
+            "eps": 565.0,
+            "per": 8.7,
+            "pbv": 1.1,
+            "div_yield": 6.9,
+        },
+        "ASII": {
+            "altman_z": 6.7,
+            "beneish_m": -2.48,
+            "accruals": -0.015,
+            "st_debt": 0.95,
+            "roe": 12.2,
+            "der": 0.96,
+            "lev_ratio": 0.490,
+            "rev_g": 4.8,
+            "ni_g": 5.1,
+            "eps": 735.0,
+            "per": 7.1,
+            "pbv": 0.86,
+            "div_yield": 7.6,
+        },
+        "TLKM": {
+            "altman_z": 5.8,
+            "beneish_m": -2.52,
+            "accruals": -0.032,
+            "st_debt": 0.65,
+            "roe": 15.8,
+            "der": 1.14,
+            "lev_ratio": 0.533,
+            "rev_g": 3.5,
+            "ni_g": 2.4,
+            "eps": 200.0,
+            "per": 14.4,
+            "pbv": 2.25,
+            "div_yield": 7.8,
+        },
+        "UNVR": {
+            "altman_z": 5.0,
+            "beneish_m": -2.45,
+            "accruals": -0.022,
+            "st_debt": 0.85,
+            "roe": 122.0,
+            "der": 3.30,
+            "lev_ratio": 0.767,
+            "rev_g": 2.1,
+            "ni_g": 3.0,
+            "eps": 148.0,
+            "per": 14.9,
+            "pbv": 18.8,
+            "div_yield": 7.9,
+        },
+        "ICBP": {
+            "altman_z": 6.2,
+            "beneish_m": -2.58,
+            "accruals": -0.025,
+            "st_debt": 0.45,
+            "roe": 18.2,
+            "der": 1.05,
+            "lev_ratio": 0.512,
+            "rev_g": 7.8,
+            "ni_g": 9.4,
+            "eps": 825.0,
+            "per": 13.5,
+            "pbv": 2.4,
+            "div_yield": 3.2,
+        },
+        "KLBF": {
+            "altman_z": 7.8,
+            "beneish_m": -2.62,
+            "accruals": -0.028,
+            "st_debt": 0.18,
+            "roe": 14.2,
+            "der": 0.28,
+            "lev_ratio": 0.219,
+            "rev_g": 6.4,
+            "ni_g": 7.1,
+            "eps": 82.0,
+            "per": 19.5,
+            "pbv": 2.8,
+            "div_yield": 2.5,
+        },
+        "SMGR": {
+            "altman_z": 5.1,
+            "beneish_m": -2.44,
+            "accruals": -0.012,
+            "st_debt": 0.72,
+            "roe": 8.4,
+            "der": 0.72,
+            "lev_ratio": 0.419,
+            "rev_g": 2.9,
+            "ni_g": 3.2,
+            "eps": 340.0,
+            "per": 12.8,
+            "pbv": 0.95,
+            "div_yield": 3.8,
+        },
+        "INDF": {
+            "altman_z": 5.9,
+            "beneish_m": -2.50,
+            "accruals": -0.018,
+            "st_debt": 0.80,
+            "roe": 13.5,
+            "der": 0.92,
+            "lev_ratio": 0.479,
+            "rev_g": 6.0,
+            "ni_g": 7.5,
+            "eps": 910.0,
+            "per": 7.8,
+            "pbv": 1.05,
+            "div_yield": 4.2,
+        },
+        "GOTO": {
+            "altman_z": 5.4,
+            "beneish_m": -2.46,
+            "accruals": -0.005,
+            "st_debt": 0.20,
+            "roe": 6.2,
+            "der": 0.35,
+            "lev_ratio": 0.259,
+            "rev_g": 12.0,
+            "ni_g": 8.0,
+            "eps": 18.0,
+            "per": 26.0,
+            "pbv": 1.5,
+            "div_yield": 0.0,
+        },
+    }
+
     feat_rows: list[dict[str, Any]] = []
     fin_rows: list[dict[str, Any]] = []
     mon_rows: list[dict[str, Any]] = []
@@ -887,35 +1072,86 @@ def build_offline_training_dataset(
                 or (archetype == "distress_late" and p_idx >= 5)
                 or (archetype == "distress_collapse" and p_idx >= 3)
             )
+            # Pre-distress lead-up quarters (within 365 days of an upcoming distress event)
+            # exhibit realistic early-warning deterioration rather than identical healthy metrics.
+            early_warning = not distressed_now and (
+                (archetype == "distress_mid" and p_idx < 2)
+                or (archetype == "distress_late" and p_idx < 5)
+                or (archetype == "distress_collapse" and p_idx < 3)
+            )
+            # Mirror real yfinance partial-quarter history symmetrically across healthy and
+            # distressed rows so NaN YoY growth is never mislearned as a class shortcut.
+            missing_yoy = p_idx in {0, 1}
+            solvency_mode = archetype in {"distress_late", "distress_collapse"}
             if distressed_now:
                 altman_z = round(1.15 - 0.05 * (p_idx % 4) + jitter, 4)
-                beneish_m = round(-1.10 + 0.12 * (p_idx % 3) + jitter, 4)
-                accruals = round(0.14 + 0.02 * (p_idx % 3), 6)
-                st_debt = round(12.0 + 4.5 * (p_idx % 5), 4)
-                roe = round(-18.5 - 3.0 * (p_idx % 4), 4)
-                der = round(-6.5 if archetype == "distress_late" else 5.8 + jitter, 4)
-                lev_ratio = round(0.92 + 0.03 * (p_idx % 4), 6)
+                beneish_m = (
+                    round(-2.35 + 0.12 * (p_idx % 3), 4)
+                    if (solvency_mode and p_idx % 2 == 0)
+                    else round(-1.10 + 0.12 * (p_idx % 3) + jitter, 4)
+                )
+                accruals = (
+                    round(0.015 + 0.02 * (p_idx % 3), 6)
+                    if (solvency_mode and p_idx % 2 == 0)
+                    else round(0.12 + 0.02 * (p_idx % 3), 6)
+                )
+                st_debt = round(10.0 + 4.5 * (p_idx % 5), 4)
+                roe = round(-22.5 - 4.0 * (p_idx % 4), 4)
+                der = round(-6.5 if archetype == "distress_late" else 9.8 + jitter * 5.0, 4)
+                lev_ratio = round(0.92 + 0.025 * (p_idx % 4), 6)
                 eq_ratio = round(1.0 - lev_ratio, 6)
-                rev_g = round(-22.0 - 4.0 * (p_idx % 3), 4)
-                ni_g = round(-68.0 - 5.0 * (p_idx % 3), 4)
-                eps = round(-45.0 - 8.0 * (p_idx % 4), 4)
+                rev_g: float | None = None if missing_yoy else round(-22.0 - 4.0 * (p_idx % 3), 4)
+                ni_g: float | None = None if missing_yoy else round(-68.0 - 5.0 * (p_idx % 3), 4)
+                eps = round(-45.0 - 12.0 * (p_idx % 4), 4)
+                per_val = round(-4.5 - 0.4 * (p_idx % 3), 4)
+                pbv_val = round(-1.8 if eq_ratio <= 0 else 0.45, 4)
                 div_yield = 0.0
                 div_streak = 0
                 ni_idr = -2_500_000_000_000.0 if p_idx >= 4 else 400_000_000_000.0
                 ocf_idr = -1_400_000_000_000.0
-            else:
-                altman_z = round((6.5 if is_bank else 7.1) + jitter + 0.05 * p_idx, 4)
-                beneish_m = round(-2.65 - jitter, 4)
-                accruals = round(-0.035 - 0.005 * (idx % 3), 6)
-                st_debt = round(0.28 + 0.05 * (idx % 4), 4)
-                roe = round((19.5 if is_bank else 16.0) + jitter * 5.0, 4)
-                der = round((4.8 if is_bank else 0.78) + jitter, 4)
-                lev_ratio = round((0.82 if is_bank else 0.44) + 0.01 * (idx % 3), 6)
+            elif early_warning:
+                altman_z = round(2.15 - 0.12 * (p_idx % 4) + jitter * 0.5, 4)
+                beneish_m = (
+                    round(-2.30 + 0.10 * (p_idx % 3), 4)
+                    if (solvency_mode and p_idx % 2 == 0)
+                    else round(-1.55 + 0.08 * (p_idx % 3), 4)
+                )
+                accruals = (
+                    round(0.025 + 0.015 * (p_idx % 3), 6)
+                    if (solvency_mode and p_idx % 2 == 0)
+                    else round(0.075 + 0.015 * (p_idx % 3), 6)
+                )
+                st_debt = round(3.4 + 0.8 * (p_idx % 4), 4)
+                roe = round(-2.5 + 1.8 * (p_idx % 3), 4)
+                der = round(5.2 + 0.6 * (p_idx % 4), 4)
+                lev_ratio = round(0.84 + 0.015 * (p_idx % 3), 6)
                 eq_ratio = round(1.0 - lev_ratio, 6)
-                rev_g = round(7.5 + jitter * 4.0, 4)
-                ni_g = round(9.0 + jitter * 5.0, 4)
-                eps = round(320.0 + idx * 25.0 + p_idx * 6.0, 4)
-                div_yield = round(4.1 + 0.25 * (idx % 4), 4)
+                rev_g = None if missing_yoy else round(-11.5 - 2.0 * (p_idx % 3), 4)
+                ni_g = None if missing_yoy else round(-42.0 - 4.0 * (p_idx % 3), 4)
+                eps = round(-12.0 + 9.0 * (p_idx % 3), 4)
+                per_val = round(-14.0 if eps <= 0 else 48.0, 4)
+                pbv_val = round(0.55 + 0.05 * (p_idx % 3), 4)
+                div_yield = 0.0
+                div_streak = 0
+                ni_idr = 400_000_000_000.0 if p_idx < 4 else -1_800_000_000_000.0
+                ocf_idr = -850_000_000_000.0
+            else:
+                prof = healthy_profiles.get(tkr, healthy_profiles["SMGR"])
+                drift = ((p_idx % 4) - 1.5) * 0.04
+                altman_z = round(prof["altman_z"] + drift * 3.0 + 0.03 * p_idx, 4)
+                beneish_m = round(prof["beneish_m"] + drift * 1.2, 4)
+                accruals = round(prof["accruals"] + drift * 0.15, 6)
+                st_debt = round(max(0.0, prof["st_debt"] + drift * 0.8), 4)
+                roe = round(prof["roe"] * (1.0 + drift * 0.6), 4)
+                der = round(max(0.1, prof["der"] * (1.0 + drift * 0.3)), 4)
+                lev_ratio = round(min(0.90, max(0.15, prof["lev_ratio"] + drift * 0.1)), 6)
+                eq_ratio = round(1.0 - lev_ratio, 6)
+                rev_g = None if missing_yoy else round(prof["rev_g"] + drift * 25.0, 4)
+                ni_g = None if missing_yoy else round(prof["ni_g"] + drift * 30.0, 4)
+                eps = round(prof["eps"] * (1.0 + 0.02 * p_idx), 4)
+                per_val = round(prof["per"] * (1.0 + drift * 0.8), 4)
+                pbv_val = round(prof["pbv"] * (1.0 + drift * 0.6), 4)
+                div_yield = round(prof["div_yield"], 4)
                 div_streak = 0 if archetype == "mvs_neutral" else 3
                 ni_idr = 22_000_000_000_000.0 * (1.0 + 0.06 * (fy - 2024))
                 ocf_idr = 26_000_000_000_000.0 * (1.0 + 0.06 * (fy - 2024))
@@ -933,8 +1169,8 @@ def build_offline_training_dataset(
                     "filing_date": f_iso,
                     "as_of_date": f_iso,
                     "annualized_eps": eps,
-                    "per_ttm": round(14.0 + jitter * 4.0 if eps > 0 else -4.5, 4),
-                    "pbv": round(2.2 + jitter if eq_ratio > 0 else -1.8, 4),
+                    "per_ttm": per_val,
+                    "pbv": pbv_val,
                     "roe_pct": roe,
                     "der": der,
                     "leverage_assets_ratio": lev_ratio,
@@ -947,11 +1183,6 @@ def build_offline_training_dataset(
                     "altman_z_score": altman_z,
                     "beneish_m_score": beneish_m,
                     "short_term_debt_pressure": st_debt,
-                    "altman_z_sector_pct": 15.0 if distressed_now else 80.0,
-                    "roe_sector_pct": 12.0 if distressed_now else 78.0,
-                    "der_sector_pct": 92.0 if distressed_now else 35.0,
-                    "accruals_sector_pct": 90.0 if distressed_now else 25.0,
-                    "beneish_m_sector_pct": 88.0 if distressed_now else 22.0,
                 }
             )
             fin_rows.append(
@@ -964,6 +1195,21 @@ def build_offline_training_dataset(
                     "operating_cf_idr": ocf_idr,
                 }
             )
+
+    # Compute genuine within-(fiscal_year, fiscal_quarter, sector) cume_dist() percentiles,
+    # matching `feat_distress_anomaly.sql` (including single-ticker sectors where cume_dist=100).
+    feat_df = pd.DataFrame(feat_rows)
+    sector_group = ["fiscal_year", "fiscal_quarter", "sector"]
+    for src_col, dst_col in (
+        ("altman_z_score", "altman_z_sector_pct"),
+        ("roe_pct", "roe_sector_pct"),
+        ("leverage_assets_ratio", "der_sector_pct"),
+        ("accruals_ratio", "accruals_sector_pct"),
+        ("beneish_m_score", "beneish_m_sector_pct"),
+    ):
+        feat_df[dst_col] = (
+            feat_df.groupby(sector_group)[src_col].rank(method="max", pct=True).mul(100.0).round(2)
+        )
 
     # Causal monitoring & disclosure distress events across 2024, 2025, and 2026
     mon_rows.extend(
@@ -1025,7 +1271,7 @@ def build_offline_training_dataset(
     )
 
     bundle = LabelInputBundle(
-        features_df=pd.DataFrame(feat_rows),
+        features_df=feat_df,
         financials_df=pd.DataFrame(fin_rows),
         special_monitoring_df=pd.DataFrame(mon_rows),
         disclosures_df=pd.DataFrame(disc_rows),

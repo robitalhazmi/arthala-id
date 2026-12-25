@@ -464,6 +464,17 @@ def test_mlflow_promotion_lifecycle_and_daily_batch_scorer_end_to_end(tmp_path: 
     ).load_features()
     assert len(select_latest_features_per_ticker(s3_feat_df)) == 16
 
+    # Regression: premature 2026-Q4 row dated before FY2026 closes (2026-12-28 < 2027-01-01)
+    # must be ignored by select_latest_features_per_ticker so 2026-Q3 wins cleanly.
+    premature_row = s3_feat_df[s3_feat_df["ticker"] == "ASII"].iloc[-1:].copy()
+    premature_row["fiscal_year"] = 2026
+    premature_row["fiscal_quarter"] = 4
+    premature_row["filing_date"] = pd.Timestamp("2026-12-28")
+    combined_with_premature = pd.concat([s3_feat_df, premature_row], ignore_index=True)
+    deduped_latest = select_latest_features_per_ticker(combined_with_premature)
+    asii_latest = deduped_latest[deduped_latest["ticker"] == "ASII"].iloc[0]
+    assert int(asii_latest["fiscal_quarter"]) == 3
+
     local_bundle_path = tmp_path / "prod_bundle.joblib"
     local_bundle_path.write_bytes(fake_s3.objects[("arthala-lakehouse", bundle_key)])
     loaded_local = load_production_model(

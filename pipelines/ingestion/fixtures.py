@@ -140,7 +140,7 @@ def build_fixture_ohlcv(
                     "close_price": close_p,
                     "volume": vol_base + offset * 250_000,
                     "adj_close": close_p,
-                    "source": "idx",
+                    "source": "fixtures",
                 }
             )
     return pd.DataFrame(records)

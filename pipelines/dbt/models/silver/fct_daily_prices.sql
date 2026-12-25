@@ -20,9 +20,10 @@ with deduplicated as (
             partition by ticker, trade_date
             order by
                 case source
-                    when 'idx' then 1
-                    when 'yfinance' then 2
-                    else 3
+                    when 'yfinance' then 1
+                    when 'idx' then 2
+                    when 'fixtures' then 3
+                    else 4
                 end asc
         ) as rn
     from {{ ref('stg_idx_ohlcv') }}

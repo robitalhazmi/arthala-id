@@ -137,7 +137,125 @@ def test_time_based_cv_training_and_holdout_evaluation() -> None:
 
     for bank in ("BBCA", "BBRI", "BMRI", "BBNI"):
         assert prob_by_ticker[bank] < 0.30, f"Bank {bank} false positive: {prob_by_ticker[bank]}"
+    for corp in ("ASII", "TLKM", "UNVR", "GOTO"):
+        assert prob_by_ticker[corp] < 0.30, f"Corp {corp} false positive: {prob_by_ticker[corp]}"
     assert prob_by_ticker["WSKT"] >= 0.65, f"WSKT distress missed: {prob_by_ticker['WSKT']}"
+
+    # Out-of-sample live-shaped blue-chip check (single-ticker sector cume_dist=100, high EPS,
+    # missing YoY growth NaN, bank/non-bank spread) must score SAFE (< 0.30) while WSKT >= 0.65.
+    live_shaped = pd.DataFrame(
+        [
+            {
+                "ticker": "ASII",
+                "is_banking_sector": False,
+                "annualized_eps": 725.0,
+                "per_ttm": 7.06,
+                "pbv": 0.85,
+                "roe_pct": 12.10,
+                "der": 0.96,
+                "leverage_assets_ratio": 0.433,
+                "equity_to_assets_ratio": 0.453,
+                "rev_growth_yoy_pct": float("nan"),
+                "net_inc_growth_yoy_pct": float("nan"),
+                "dividend_yield_pct": 7.62,
+                "dividend_streak_3y": 1,
+                "accruals_ratio": -0.025,
+                "altman_z_score": 6.77,
+                "beneish_m_score": -2.59,
+                "short_term_debt_pressure": 0.95,
+                "altman_z_sector_pct": 100.0,
+                "roe_sector_pct": 100.0,
+                "der_sector_pct": 100.0,
+                "accruals_sector_pct": 100.0,
+                "beneish_m_sector_pct": 100.0,
+            },
+            {
+                "ticker": "UNVR",
+                "is_banking_sector": False,
+                "annualized_eps": 147.5,
+                "per_ttm": 14.85,
+                "pbv": 19.78,
+                "roe_pct": 133.2,
+                "der": 3.33,
+                "leverage_assets_ratio": 0.769,
+                "equity_to_assets_ratio": 0.231,
+                "rev_growth_yoy_pct": float("nan"),
+                "net_inc_growth_yoy_pct": float("nan"),
+                "dividend_yield_pct": 7.95,
+                "dividend_streak_3y": 1,
+                "accruals_ratio": -0.03,
+                "altman_z_score": 4.97,
+                "beneish_m_score": -2.62,
+                "short_term_debt_pressure": 0.88,
+                "altman_z_sector_pct": 100.0,
+                "roe_sector_pct": 100.0,
+                "der_sector_pct": 100.0,
+                "accruals_sector_pct": 100.0,
+                "beneish_m_sector_pct": 100.0,
+            },
+            {
+                "ticker": "BBCA",
+                "is_banking_sector": True,
+                "annualized_eps": 490.8,
+                "per_ttm": 12.12,
+                "pbv": 2.58,
+                "roe_pct": 21.27,
+                "der": 4.79,
+                "leverage_assets_ratio": 0.827,
+                "equity_to_assets_ratio": 0.173,
+                "rev_growth_yoy_pct": float("nan"),
+                "net_inc_growth_yoy_pct": float("nan"),
+                "dividend_yield_pct": 6.07,
+                "dividend_streak_3y": 1,
+                "accruals_ratio": 0.0036,
+                "altman_z_score": 6.38,
+                "beneish_m_score": -2.46,
+                "short_term_debt_pressure": 0.0,
+                "altman_z_sector_pct": 100.0,
+                "roe_sector_pct": 100.0,
+                "der_sector_pct": 25.0,
+                "accruals_sector_pct": 50.0,
+                "beneish_m_sector_pct": 50.0,
+            },
+            {
+                "ticker": "WSKT",
+                "is_banking_sector": False,
+                "annualized_eps": -148.6,
+                "per_ttm": -1.26,
+                "pbv": 8.1,
+                "roe_pct": -500.0,
+                "der": 102.2,
+                "leverage_assets_ratio": 0.925,
+                "equity_to_assets_ratio": 0.009,
+                "rev_growth_yoy_pct": float("nan"),
+                "net_inc_growth_yoy_pct": float("nan"),
+                "dividend_yield_pct": 0.0,
+                "dividend_streak_3y": 0,
+                "accruals_ratio": 0.05,
+                "altman_z_score": 2.1,
+                "beneish_m_score": -2.2,
+                "short_term_debt_pressure": 8.5,
+                "altman_z_sector_pct": 50.0,
+                "roe_sector_pct": 50.0,
+                "der_sector_pct": 100.0,
+                "accruals_sector_pct": 100.0,
+                "beneish_m_sector_pct": 100.0,
+            },
+        ]
+    )
+    x_live = prepare_feature_matrix(live_shaped, result.feature_columns)
+    live_probs = dict(
+        zip(
+            live_shaped["ticker"].tolist(),
+            np.asarray(result.model.predict_proba(x_live), dtype=float)[:, 1].tolist(),
+            strict=True,
+        )
+    )
+    for blue_chip in ("ASII", "UNVR", "BBCA"):
+        assert live_probs[blue_chip] < 0.30, (
+            f"Live-shaped {blue_chip} scored {live_probs[blue_chip]}"
+        )
+    assert live_probs["WSKT"] >= 0.65, f"Live-shaped WSKT scored {live_probs['WSKT']}"
 
 
 def test_mlflow_tracking_registry_staging_alias_and_s3_bundle_upload(tmp_path: Path) -> None:

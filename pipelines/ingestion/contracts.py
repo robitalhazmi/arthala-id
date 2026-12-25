@@ -229,7 +229,7 @@ PriceSchema = pa.DataFrameSchema(
         ),
         "source": pa.Column(
             str,
-            checks=pa.Check.isin(["yfinance", "idx", "replay"]),
+            checks=pa.Check.isin(["yfinance", "idx", "replay", "fixtures"]),
             nullable=True,
             required=False,
             coerce=True,
