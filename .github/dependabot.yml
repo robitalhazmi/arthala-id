@@ -46,6 +46,16 @@ updates:
       - dependency-name: "postgres"
         update-types: ["version-update:semver-major"]
 
+  - package-ecosystem: "docker-compose"
+    directory: "/infra/coolify"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Asia/Jakarta"
+    commit-message:
+      prefix: "build(deps)"
+
   - package-ecosystem: "docker"
     directory: "/apps/api"
     schedule:

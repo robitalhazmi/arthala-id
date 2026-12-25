@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any
+
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 API_DOCKERFILE = REPO_ROOT / "apps" / "api" / "Dockerfile"
 WORKER_DOCKERFILE = REPO_ROOT / "apps" / "worker" / "Dockerfile"
 DOCKERIGNORE = REPO_ROOT / ".dockerignore"
+COOLIFY_COMPOSE = REPO_ROOT / "infra" / "coolify" / "docker-compose.prod.yml"
+ALLOY_CONFIG = REPO_ROOT / "infra" / "coolify" / "alloy" / "config.alloy"
+VERIFY_PROD_SCRIPT = REPO_ROOT / "infra" / "coolify" / "verify-prod.sh"
 
 
 def _read_text(path: Path) -> str:
@@ -107,3 +113,56 @@ def test_worker_dockerfile_multistage_slim_non_root_and_lean_deps() -> None:
     assert "apps/worker/worker" in text
     assert "apps/api" not in text
     assert "COPY pipelines" not in text
+
+
+def test_coolify_prod_compose_enforces_2gb_vps_guardrails_and_traefik() -> None:
+    """Verify `infra/coolify/docker-compose.prod.yml` matches Task 5.1 & AGENTS.md §2.1."""
+    raw = _read_text(COOLIFY_COMPOSE)
+    parsed: dict[str, Any] = yaml.safe_load(raw)
+    services = parsed["services"]
+
+    assert set(services.keys()) == {"arthala-api", "arthala-worker", "grafana-alloy"}
+
+    api = services["arthala-api"]
+    assert api["mem_limit"] == "450m"
+    assert api["build"]["dockerfile"] == "apps/api/Dockerfile"
+    assert "--workers" in api["command"] and "1" in api["command"]
+    assert "8000" in [str(p) for p in api["expose"]]
+    assert "ports" not in api
+    assert "SERVICE_FQDN_ARTHALA_API_8000" in api["environment"]
+    assert "https://arthala-id.robitalhazmi.workers.dev" in api["environment"]["API_CORS_ORIGINS"]
+    assert "healthcheck" in api
+    assert "no-new-privileges:true" in api["security_opt"]
+
+    worker = services["arthala-worker"]
+    assert worker["mem_limit"] == "250m"
+    assert worker["build"]["dockerfile"] == "apps/worker/Dockerfile"
+    assert "9101" in [str(p) for p in worker["expose"]]
+    assert "ports" not in worker
+    assert "healthcheck" in worker
+    assert "no-new-privileges:true" in worker["security_opt"]
+
+    alloy = services["grafana-alloy"]
+    assert alloy["mem_limit"] == "100m"
+    assert alloy["image"].startswith("grafana/alloy:v")
+    assert alloy["environment"]["GOMEMLIMIT"] == "75MiB"
+    assert "healthcheck" in alloy
+    assert "no-new-privileges:true" in alloy["security_opt"]
+
+
+def test_alloy_config_and_verify_prod_script_are_wired_cleanly() -> None:
+    """Verify Alloy scrapes api+worker metrics using env vars and verify-prod enforces < 1.1 GB."""
+    alloy_text = _read_text(ALLOY_CONFIG)
+    assert "arthala-api:8000" in alloy_text
+    assert "arthala-worker:9101" in alloy_text
+    assert 'sys.env("GRAFANA_PROM_REMOTE_WRITE_URL")' in alloy_text
+    assert 'sys.env("GRAFANA_PROM_USERNAME")' in alloy_text
+    assert 'sys.env("GRAFANA_CLOUD_API_TOKEN")' in alloy_text
+
+    verify_text = _read_text(VERIFY_PROD_SCRIPT)
+    assert "MAX_VPS_USED_MIB" in verify_text
+    assert "1126" in verify_text
+    assert "https://arthala-id.robitalhazmi.workers.dev" in verify_text
+    assert "/health" in verify_text
+    assert "/v1/screener" in verify_text
+    assert "/v1/status" in verify_text

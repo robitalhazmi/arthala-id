@@ -1,0 +1,53 @@
+// =============================================================================
+// Arthala ID — by Robit Al Hazmi
+// Grafana Alloy Configuration (100m Coolify VPS Memory Budget)
+//
+// Scrapes Prometheus metrics from `arthala-api:8000/metrics` and
+// `arthala-worker:9101/metrics` and ships them to Grafana Cloud Free Tier.
+// Expanded in Task 5.2 with container memory metrics & Loki log shipping.
+// =============================================================================
+
+logging {
+  level  = "warn"
+  format = "json"
+}
+
+prometheus.scrape "arthala_services" {
+  targets = [
+    {
+      __address__ = "arthala-api:8000",
+      job         = "arthala-api",
+      service     = "arthala-api",
+      environment = "production",
+    },
+    {
+      __address__ = "arthala-worker:9101",
+      job         = "arthala-worker",
+      service     = "arthala-worker",
+      environment = "production",
+    },
+  ]
+  metrics_path    = "/metrics"
+  scrape_interval = "30s"
+  scrape_timeout  = "10s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_PROM_REMOTE_WRITE_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_PROM_USERNAME")
+      password = sys.env("GRAFANA_CLOUD_API_TOKEN")
+    }
+
+    queue_config {
+      capacity             = 2500
+      max_shards           = 2
+      min_shards           = 1
+      max_samples_per_send = 500
+      batch_send_deadline  = "15s"
+    }
+  }
+}

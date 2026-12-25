@@ -81,6 +81,8 @@
 
 ## Phase 5: Coolify Production Deploy, Observability & Enterprise IaC Showcase
 - [ ] **5.1 Production Coolify Deployment:** Configure `infra/coolify/docker-compose.prod.yml` with strict memory limits (`arthala-api: 450m`, `arthala-worker: 250m`, `grafana-alloy: 100m`), deploy via Coolify with Traefik HTTPS, and verify `< 1.1 GB` total VPS RAM usage under load.
+  - [x] Author production `infra/coolify/docker-compose.prod.yml` (`450m` / `250m` / `100m`, `--workers 1`, Coolify Traefik HTTPS `SERVICE_FQDN_ARTHALA_API_8000`, `GOMEMLIMIT=75MiB`), baseline `infra/coolify/alloy/config.alloy`, `infra/coolify/verify-prod.sh`, and automated `< 1.1 GB` RAM & Compose guardrail tests (`vps_audit.py`, `tests/test_containers.py`).
+  - [ ] Deploy from `main` in Coolify with Traefik HTTPS (`sslip.io` / custom domain), verify `< 1.1 GB` total VPS RAM usage under load via `CHECK_VPS_RAM=1 bash infra/coolify/verify-prod.sh <api_url>`, and redeploy Cloudflare Workers (`apps/web`) with live `NEXT_PUBLIC_API_URL`.
 - [ ] **5.2 Grafana Cloud Observability:** Configure Grafana Alloy to ship FastAPI latency/error rates, Kafka consumer lag, and container memory metrics to Grafana Cloud; create a 1-page SRE dashboard.
 - [ ] **5.3 Enterprise Infrastructure Showcase (`/infra` & `/pipelines/airflow`):**
   - [ ] Write Terraform configs (`infra/terraform/`) documenting Cloudflare R2, Neon, and Aiven resources.
