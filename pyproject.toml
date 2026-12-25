@@ -85,6 +85,7 @@ module = [
     "prometheus_fastapi_instrumentator.*",
     "aiokafka.*",
     "telegram.*",
+    "airflow.*",
 ]
 ignore_missing_imports = true
 

@@ -1,0 +1,31 @@
+{{- if .Values.namespace.createQuota }}
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: {{ include "arthala-id.fullname" . }}-quota
+  labels:
+    {{- include "arthala-id.labels" . | nindent 4 }}
+spec:
+  hard:
+    requests.cpu: {{ .Values.namespace.quota.requestsCpu | quote }}
+    requests.memory: {{ .Values.namespace.quota.requestsMemory | quote }}
+    limits.cpu: {{ .Values.namespace.quota.limitsCpu | quote }}
+    limits.memory: {{ .Values.namespace.quota.limitsMemory | quote }}
+    pods: {{ .Values.namespace.quota.pods | quote }}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: {{ include "arthala-id.fullname" . }}-limits
+  labels:
+    {{- include "arthala-id.labels" . | nindent 4 }}
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: {{ .Values.namespace.limitRange.defaultCpu | quote }}
+        memory: {{ .Values.namespace.limitRange.defaultMemory | quote }}
+      defaultRequest:
+        cpu: {{ .Values.namespace.limitRange.defaultRequestCpu | quote }}
+        memory: {{ .Values.namespace.limitRange.defaultRequestMemory | quote }}
+{{- end }}

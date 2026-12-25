@@ -1,0 +1,119 @@
+# =============================================================================
+# Arthala ID — Helm Chart Values (k3s / Enterprise Kubernetes Showcase)
+# =============================================================================
+
+namespace:
+  name: arthala-id
+  createQuota: true
+  quota:
+    requestsCpu: "2"
+    requestsMemory: "1536Mi"
+    limitsCpu: "4"
+    limitsMemory: "3072Mi"
+    pods: "12"
+  limitRange:
+    defaultCpu: "500m"
+    defaultMemory: "450Mi"
+    defaultRequestCpu: "100m"
+    defaultRequestMemory: "128Mi"
+
+existingSecretName: arthala-prod-secrets
+
+commonEnv:
+  APP_ENV: prod
+  LOG_LEVEL: INFO
+  R2_BUCKET: arthala-lakehouse
+  R2_REGION: us-east-005
+  MLFLOW_MODEL_NAME: arthala-distress-lgbm
+  API_CORS_ORIGINS: https://arthala-id.robitalhazmi.workers.dev
+  NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: ArthalaIDBot
+  TELEGRAM_LINK_TOKEN_TTL_SECONDS: "900"
+  KAFKA_SECURITY_PROTOCOL: SSL
+  KAFKA_CONSUMER_GROUP: arthala-worker
+  KAFKA_TOPIC_TICKS: idx.ticks.raw
+  KAFKA_TOPIC_DISCLOSURES: idx.disclosures.raw
+  KAFKA_TOPIC_ALERTS: alerts.dispatch
+  KAFKA_TOPIC_SUBSCRIPTIONS: user.subscription.updated
+
+api:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: ghcr.io/robitalhazmi/arthala-api
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8000
+  resources:
+    requests:
+      cpu: 150m
+      memory: 256Mi
+    limits:
+      cpu: 700m
+      memory: 450Mi
+  env:
+    DB_POOL_MIN_SIZE: "1"
+    DB_POOL_MAX_SIZE: "5"
+    API_LOAD_MODEL_FROM_S3: "true"
+    API_PRICE_CACHE_TTL_SECONDS: "900"
+    MALLOC_ARENA_MAX: "2"
+    OMP_NUM_THREADS: "1"
+    OPENBLAS_NUM_THREADS: "1"
+  autoscaling:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+    scaleDownStabilizationSeconds: 300
+  pdb:
+    enabled: true
+    minAvailable: 1
+
+worker:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: ghcr.io/robitalhazmi/arthala-worker
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    metricsPort: 9101
+  resources:
+    requests:
+      cpu: 100m
+      memory: 96Mi
+    limits:
+      cpu: 400m
+      memory: 250Mi
+  env:
+    WORKER_DB_POOL_MIN_SIZE: "1"
+    WORKER_DB_POOL_MAX_SIZE: "3"
+    WORKER_PUBLISH_ALERT_AUDIT: "true"
+    WORKER_KAFKA_RECONNECT_INITIAL_SECONDS: "5.0"
+    WORKER_KAFKA_RECONNECT_MAX_SECONDS: "60.0"
+    WORKER_ANOMALY_PRICE_SPIKE_PCT: "5.0"
+    WORKER_ANOMALY_VOLUME_SPIKE_RATIO: "2.5"
+    WORKER_ALERT_DEDUP_TTL_SECONDS: "3600"
+    WORKER_METRICS_PORT: "9101"
+    MALLOC_ARENA_MAX: "2"
+  autoscaling:
+    enabled: true
+    minReplicas: 1
+    # Capped at 2 replicas to match the 2 Kafka partitions per Arthala ID topic.
+    maxReplicas: 2
+    targetCPUUtilizationPercentage: 75
+    targetMemoryUtilizationPercentage: 80
+    scaleDownStabilizationSeconds: 300
+
+ingress:
+  enabled: true
+  className: traefik
+  host: api.arthala.id
+  tlsSecretName: arthala-api-tls
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"

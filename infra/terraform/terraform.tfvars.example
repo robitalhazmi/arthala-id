@@ -1,0 +1,26 @@
+# =============================================================================
+# Arthala ID — Example Terraform Variables (Non-Secret)
+# Copy to `terraform.tfvars` (git-ignored) and pass API tokens via TF_VAR_*:
+#   export TF_VAR_cloudflare_api_token="..."
+#   export TF_VAR_neon_api_key="..."
+#   export TF_VAR_aiven_api_token="..."
+# =============================================================================
+
+environment           = "prod"
+cloudflare_account_id = "00000000000000000000000000000000"
+r2_bucket_name        = "arthala-lakehouse"
+r2_location           = "APAC"
+
+neon_project_name            = "arthala-id"
+neon_region_id               = "aws-ap-southeast-1"
+neon_pg_version              = 16
+neon_database_name           = "arthala"
+neon_role_name               = "arthala_app"
+neon_autoscaling_min_cu      = 0.25
+neon_autoscaling_max_cu      = 1.0
+neon_suspend_timeout_seconds = 300
+
+aiven_project_name       = "arthala-id"
+aiven_cloud_name         = "do-sgp"
+aiven_kafka_plan         = "startup-2"
+aiven_kafka_service_name = "arthala-kafka"
