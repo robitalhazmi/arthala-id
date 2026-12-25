@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
+import logging
 import ssl
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -21,6 +24,7 @@ from apps.worker.worker.kafka_consumer import (
     WorkerEventProcessor,
     build_kafka_ssl_context,
 )
+from apps.worker.worker.main import configure_worker_logging
 from apps.worker.worker.telegram_bot import TelegramCommandService
 
 PRO_USER_ID = "aaaa1111-1111-1111-1111-111111111111"
@@ -482,7 +486,7 @@ def test_kafka_consumer_anomaly_disclosure_free_vs_pro_and_subscription_events()
     asyncio.run(_run())
 
 
-def test_worker_mtls_ssl_context_and_250m_ram_dependency_isolation() -> None:
+def test_worker_mtls_ssl_context_and_250m_ram_dependency_isolation(tmp_path: Path) -> None:
     """Verify mTLS SSL loader and ensure ``apps/worker`` imports zero heavy ML/data packages."""
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
@@ -506,6 +510,49 @@ def test_worker_mtls_ssl_context_and_250m_ram_dependency_isolation() -> None:
     ctx = build_kafka_ssl_context(ca_source=cert_pem, cert_source=cert_pem, key_source=key_pem)
     assert isinstance(ctx, ssl.SSLContext)
     assert ctx.verify_mode == ssl.CERT_REQUIRED
+
+    # Quoted \n-escaped inline PEM & single-line base64 PEM (Coolify runtime env format)
+    quoted_escaped_cert = f'"{cert_pem.replace(chr(10), "\\n")}"'
+    b64_cert = base64.b64encode(cert_pem.encode("utf-8")).decode("ascii")
+    b64_key = f"'{base64.b64encode(key_pem.encode('utf-8')).decode('ascii')}'"
+    ctx_coolify = build_kafka_ssl_context(
+        ca_source=b64_cert,
+        cert_source=quoted_escaped_cert,
+        key_source=b64_key,
+    )
+    assert isinstance(ctx_coolify, ssl.SSLContext)
+    assert ctx_coolify.verify_mode == ssl.CERT_REQUIRED
+
+    # Local PEM file path resolution
+    ca_file = tmp_path / "ca.pem"
+    ca_file.write_text(cert_pem, encoding="utf-8")
+    ctx_file = build_kafka_ssl_context(
+        ca_source=str(ca_file),
+        cert_source=b64_cert,
+        key_source=b64_key,
+    )
+    assert isinstance(ctx_file, ssl.SSLContext)
+
+    with pytest.raises(ValueError, match="KAFKA_SSL_CA"):
+        build_kafka_ssl_context(ca_source="   ", cert_source=b64_cert, key_source=b64_key)
+
+    # Non-existent path & >255-char invalid credential raise FileNotFoundError (never ENAMETOOLONG)
+    for bad_value in ("kafka-ssl/does-not-exist.pem", "x" * 600):
+        with pytest.raises(FileNotFoundError, match="base64 PEM"):
+            build_kafka_ssl_context(
+                ca_source=bad_value,
+                cert_source=b64_cert,
+                key_source=b64_key,
+            )
+
+    # Logging hygiene: httpx/httpcore must never emit TELEGRAM_BOT_TOKEN URLs at INFO/DEBUG.
+    configure_worker_logging("DEBUG")
+    assert logging.getLogger("httpx").level == logging.WARNING
+    assert logging.getLogger("httpcore").level == logging.WARNING
+    configure_worker_logging("ERROR")
+    assert logging.getLogger("httpx").level == logging.ERROR
+    assert logging.getLogger("httpcore").level == logging.ERROR
+    configure_worker_logging("INFO")
 
     # AGENTS.md §2.1: keep arthala-worker strictly inside 250m RAM (no ML/pandas/pyarrow/API).
     worker_root = Path(__file__).resolve().parents[1] / "worker"

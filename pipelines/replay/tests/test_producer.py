@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import json
 import ssl
@@ -177,9 +178,28 @@ def test_build_kafka_ssl_context_inline_and_file_paths(tmp_path: Path) -> None:
     )
     assert isinstance(ctx_files, ssl.SSLContext)
 
-    # 3. Missing credentials raise ValueError
+    # 3. Single-line base64-encoded PEM & quoted \n-escaped PEM (Coolify / CI secrets)
+    b64_cert = base64.b64encode(cert_pem.encode("utf-8")).decode("ascii")
+    b64_key = f'"{base64.b64encode(key_pem.encode("utf-8")).decode("ascii")}"'
+    ctx_b64 = build_kafka_ssl_context(
+        ca_source=b64_cert,
+        cert_source=f'"{escaped_cert}"',
+        key_source=b64_key,
+    )
+    assert isinstance(ctx_b64, ssl.SSLContext)
+    assert ctx_b64.verify_mode == ssl.CERT_REQUIRED
+
+    # 4. Missing or invalid credentials raise ValueError / FileNotFoundError cleanly
     with pytest.raises(ValueError, match="KAFKA_SSL_CA"):
         build_kafka_ssl_context(ca_source="", cert_source=str(cert_path), key_source=str(key_path))
+
+    for bad_value in ("kafka-ssl/missing.pem", "x" * 600):
+        with pytest.raises(FileNotFoundError, match="base64 PEM"):
+            build_kafka_ssl_context(
+                ca_source=bad_value,
+                cert_source=str(cert_path),
+                key_source=str(key_path),
+            )
 
 
 def test_replay_readers_s3_duckdb_and_event_ordering(tmp_path: Path) -> None:

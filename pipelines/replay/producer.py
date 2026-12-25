@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
+import binascii
 import contextlib
 import io
 import math
@@ -231,17 +233,33 @@ def assert_local_kafka_bootstrap(bootstrap_servers: str) -> None:
 
 
 def _resolve_pem_content(raw_or_path: str, *, label: str) -> str:
-    """Resolve either an inline PEM string (with optional escaped newlines) or a PEM file path."""
+    """Resolve inline PEM, base64-encoded PEM, or a local PEM file path."""
     cleaned = raw_or_path.strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {'"', "'"}:
+        cleaned = cleaned[1:-1].strip()
     if not cleaned:
         raise ValueError(f"Missing required Kafka SSL credential: {label}")
     if "-----BEGIN" in cleaned:
-        return cleaned.replace("\\n", "\n")
+        return cleaned.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\r\n", "\n")
+
+    compact = "".join(cleaned.split())
+    try:
+        decoded = base64.b64decode(compact, validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError):
+        decoded = ""
+    if "-----BEGIN" in decoded:
+        return decoded.replace("\r\n", "\n")
+
     path = Path(cleaned)
-    if path.exists() and path.is_file():
+    try:
+        is_existing_file = path.exists() and path.is_file()
+    except OSError:
+        is_existing_file = False
+    if is_existing_file:
         return path.read_text(encoding="utf-8")
     raise FileNotFoundError(
-        f"Kafka SSL credential '{label}' is neither inline PEM nor an existing file path"
+        f"Kafka SSL credential '{label}' is neither inline PEM, "
+        "base64 PEM, nor an existing file path"
     )
 
 

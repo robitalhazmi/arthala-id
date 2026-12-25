@@ -27,6 +27,11 @@ def configure_worker_logging(log_level: str = "INFO") -> None:
     """Configure ``structlog`` structured JSON logs for ``arthala-worker``."""
     numeric_level = getattr(logging, log_level.upper(), logging.INFO)
     logging.basicConfig(level=numeric_level, format="%(message)s")
+    # Never log full Telegram Bot API request URLs (which embed TELEGRAM_BOT_TOKEN)
+    # to container stdout or Grafana Cloud Loki via python-telegram-bot's httpx client.
+    http_client_level = max(numeric_level, logging.WARNING)
+    logging.getLogger("httpx").setLevel(http_client_level)
+    logging.getLogger("httpcore").setLevel(http_client_level)
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
