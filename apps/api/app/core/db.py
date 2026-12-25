@@ -815,7 +815,8 @@ class PostgresApiRepository:
         quarantine_sql = """
             SELECT COALESCE(SUM(rows_quarantined), 0) AS total_quarantined
             FROM pipeline_runs
-            WHERE started_at >= NOW() - INTERVAL '30 days';
+            WHERE started_at >= NOW() - INTERVAL '30 days'
+              AND pipeline_name <> 'ml_drift_monitor';
         """
         screener_sql = """
             SELECT

@@ -509,7 +509,10 @@ class IngestionRunner:
             ohlcv_df = build_fixture_ohlcv(norm_tickers, as_of_date=resolved_date)
             div_df = build_fixture_dividends(norm_tickers, year=resolved_year)
             fin_df = build_fixture_financials(
-                norm_tickers, fiscal_year=resolved_year, fiscal_quarter=resolved_quarter
+                norm_tickers,
+                fiscal_year=resolved_year,
+                fiscal_quarter=resolved_quarter,
+                as_of_date=resolved_date,
             )
             disc_df = build_fixture_disclosures(norm_tickers, as_of_date=resolved_date)
             mon_df = build_fixture_special_monitoring(norm_tickers, as_of_date=resolved_date)
@@ -520,16 +523,22 @@ class IngestionRunner:
             div_df = self._market.collect_dividends_and_splits(
                 norm_tickers, start_date=date(resolved_year, 1, 1)
             )
-            fin_df = self._idx.collect_quarterly_financials(
-                norm_tickers, fiscal_year=resolved_year, fiscal_quarter=resolved_quarter
+            fin_df = _try_or_fallback(
+                "idx_financials_raw",
+                lambda: self._idx.collect_quarterly_financials(
+                    norm_tickers, fiscal_year=resolved_year, fiscal_quarter=resolved_quarter
+                ),
+                lambda: self._market.collect_financials_fallback(
+                    norm_tickers, as_of_date=resolved_date
+                ),
             )
             disc_df = self._idx.collect_disclosures(
                 norm_tickers, from_date=start_dt, to_date=resolved_date
             )
             mon_df = self._idx.collect_special_monitoring(as_of_date=resolved_date)
         else:
-            # auto mode: try live collection per source, falling back cleanly to fixtures
-            # when running in an offline local sandbox.
+            # auto mode: try live IDX/yfinance per source; for financials fall back
+            # IDX -> live yfinance multi-quarter statements -> offline fixtures.
             ohlcv_df = _try_or_fallback(
                 "idx_ohlcv",
                 lambda: self._market.collect_ohlcv(
@@ -549,8 +558,17 @@ class IngestionRunner:
                 lambda: self._idx.collect_quarterly_financials(
                     norm_tickers, fiscal_year=resolved_year, fiscal_quarter=resolved_quarter
                 ),
-                lambda: build_fixture_financials(
-                    norm_tickers, fiscal_year=resolved_year, fiscal_quarter=resolved_quarter
+                lambda: _try_or_fallback(
+                    "idx_financials_raw_yfinance",
+                    lambda: self._market.collect_financials_fallback(
+                        norm_tickers, as_of_date=resolved_date
+                    ),
+                    lambda: build_fixture_financials(
+                        norm_tickers,
+                        fiscal_year=resolved_year,
+                        fiscal_quarter=resolved_quarter,
+                        as_of_date=resolved_date,
+                    ),
                 ),
             )
             disc_df = _try_or_fallback(
@@ -568,6 +586,16 @@ class IngestionRunner:
 
         iso_wm = resolved_date.isoformat()
         fin_wm = f"{resolved_year}-Q{resolved_quarter}"
+        if (
+            not fin_df.empty
+            and "fiscal_year" in fin_df.columns
+            and "fiscal_quarter" in fin_df.columns
+        ):
+            latest_period = max(
+                (int(fy), int(fq))
+                for fy, fq in zip(fin_df["fiscal_year"], fin_df["fiscal_quarter"], strict=False)
+            )
+            fin_wm = f"{latest_period[0]}-Q{latest_period[1]}"
 
         summaries = [
             self._ingest_dataframe(
