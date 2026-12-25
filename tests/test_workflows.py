@@ -45,6 +45,7 @@ def test_etl_daily_workflow_schedule_dispatch_and_wap_stages() -> None:
     inputs = dispatch["inputs"]
     assert inputs["mode"]["options"] == ["auto", "live", "fixtures"]
     assert "BBCA" in inputs["tickers"]["default"]
+    assert inputs["ohlcv_lookback_days"]["default"] == "10"
     assert inputs["install_playwright"]["type"] == "boolean"
 
     job = wf["jobs"]["medallion-etl"]
@@ -72,6 +73,7 @@ def test_etl_daily_workflow_schedule_dispatch_and_wap_stages() -> None:
     idx_ml_score = joined.find("python -m pipelines.ml.score")
 
     assert idx_bronze != -1
+    assert "--ohlcv-lookback-days" in joined
     assert idx_dbt_run > idx_bronze
     assert idx_dbt_test > idx_dbt_run
     assert idx_neon_sync > idx_dbt_test

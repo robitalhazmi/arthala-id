@@ -60,6 +60,9 @@ from pipelines.ingestion.market_collector import (
 
 logger: structlog.stdlib.BoundLogger = structlog.get_logger(__name__)
 
+DEFAULT_OHLCV_LOOKBACK_DAYS = 10
+MAX_OHLCV_LOOKBACK_DAYS = 1095
+
 
 class IngestionSettings(BaseSettings):
     """Configuration for the Bronze ingestion runner across local and cloud targets."""
@@ -491,6 +494,7 @@ class IngestionRunner:
         fiscal_year: int | None = None,
         fiscal_quarter: int | None = None,
         mode: Literal["auto", "live", "fixtures"] = "auto",
+        ohlcv_lookback_days: int = DEFAULT_OHLCV_LOOKBACK_DAYS,
     ) -> list[SourceIngestionSummary]:
         """Run all 5 Bronze ingestion pipelines with watermark tracking."""
         resolved_date = as_of_date or datetime.now(tz=UTC).date()
@@ -499,12 +503,21 @@ class IngestionRunner:
         resolved_quarter = fiscal_quarter or default_fq
         norm_tickers = [normalize_idx_ticker(t) for t in tickers if normalize_idx_ticker(t)]
 
+        clamped_lookback = max(1, min(int(ohlcv_lookback_days), MAX_OHLCV_LOOKBACK_DAYS))
         ohlcv_wm = self._run_store.get_latest_watermark("idx_ohlcv")
-        min_ohlcv_start = resolved_date - timedelta(days=10)
-        if ohlcv_wm and len(ohlcv_wm) >= 10:
-            start_dt = min(date.fromisoformat(ohlcv_wm[:10]), min_ohlcv_start)
-        else:
-            start_dt = min_ohlcv_start
+        wm_date = date.fromisoformat(ohlcv_wm[:10]) if ohlcv_wm and len(ohlcv_wm) >= 10 else None
+
+        min_ohlcv_start = resolved_date - timedelta(days=clamped_lookback)
+        ohlcv_start_dt = min(wm_date, min_ohlcv_start) if wm_date is not None else min_ohlcv_start
+
+        # Pull historical dividends over at least the OHLCV backfill horizon so trailing-12M
+        # dividend yield and 3-year streaks are populated at prior filing dates.
+        div_start_dt = min(date(resolved_year, 1, 1), ohlcv_start_dt)
+
+        # Keep IDX disclosure queries bounded to the normal incremental window so a multi-year
+        # OHLCV backfill never hammers IDX disclosure endpoints.
+        min_disc_start = resolved_date - timedelta(days=DEFAULT_OHLCV_LOOKBACK_DAYS)
+        disc_start_dt = min(wm_date, min_disc_start) if wm_date is not None else min_disc_start
 
         if mode == "fixtures":
             ohlcv_df = build_fixture_ohlcv(norm_tickers, as_of_date=resolved_date)
@@ -519,10 +532,10 @@ class IngestionRunner:
             mon_df = build_fixture_special_monitoring(norm_tickers, as_of_date=resolved_date)
         elif mode == "live":
             ohlcv_df = self._market.collect_ohlcv(
-                norm_tickers, start_date=start_dt, end_date=resolved_date
+                norm_tickers, start_date=ohlcv_start_dt, end_date=resolved_date
             )
             div_df = self._market.collect_dividends_and_splits(
-                norm_tickers, start_date=date(resolved_year, 1, 1)
+                norm_tickers, start_date=div_start_dt
             )
             fin_df = _try_or_fallback(
                 "idx_financials_raw",
@@ -534,7 +547,7 @@ class IngestionRunner:
                 ),
             )
             disc_df = self._idx.collect_disclosures(
-                norm_tickers, from_date=start_dt, to_date=resolved_date
+                norm_tickers, from_date=disc_start_dt, to_date=resolved_date
             )
             mon_df = self._idx.collect_special_monitoring(as_of_date=resolved_date)
         else:
@@ -543,14 +556,14 @@ class IngestionRunner:
             ohlcv_df = _try_or_fallback(
                 "idx_ohlcv",
                 lambda: self._market.collect_ohlcv(
-                    norm_tickers, start_date=start_dt, end_date=resolved_date
+                    norm_tickers, start_date=ohlcv_start_dt, end_date=resolved_date
                 ),
                 lambda: build_fixture_ohlcv(norm_tickers, as_of_date=resolved_date),
             )
             div_df = _try_or_fallback(
                 "idx_dividends_raw",
                 lambda: self._market.collect_dividends_and_splits(
-                    norm_tickers, start_date=date(resolved_year, 1, 1)
+                    norm_tickers, start_date=div_start_dt
                 ),
                 lambda: build_fixture_dividends(norm_tickers, year=resolved_year),
             )
@@ -575,7 +588,7 @@ class IngestionRunner:
             disc_df = _try_or_fallback(
                 "idx_disclosures_raw",
                 lambda: self._idx.collect_disclosures(
-                    norm_tickers, from_date=start_dt, to_date=resolved_date
+                    norm_tickers, from_date=disc_start_dt, to_date=resolved_date
                 ),
                 lambda: build_fixture_disclosures(norm_tickers, as_of_date=resolved_date),
             )
@@ -727,7 +740,23 @@ def main(argv: list[str] | None = None) -> int:
         default=",".join(DEFAULT_IDX_TICKERS),
         help="Comma-separated IDX tickers (e.g. BBCA,BBRI,ASII,TLKM).",
     )
+    parser.add_argument(
+        "--ohlcv-lookback-days",
+        type=int,
+        default=DEFAULT_OHLCV_LOOKBACK_DAYS,
+        help=(
+            "Minimum OHLCV & dividend lookback horizon in calendar days "
+            f"(1..{MAX_OHLCV_LOOKBACK_DAYS}; default {DEFAULT_OHLCV_LOOKBACK_DAYS} for daily "
+            "runs, use 400-550 for historical filing-date PBV/PER & candlestick backfill)."
+        ),
+    )
     args = parser.parse_args(argv)
+
+    if args.ohlcv_lookback_days < 1 or args.ohlcv_lookback_days > MAX_OHLCV_LOOKBACK_DAYS:
+        parser.error(
+            f"--ohlcv-lookback-days must be between 1 and {MAX_OHLCV_LOOKBACK_DAYS} "
+            f"(got {args.ohlcv_lookback_days})"
+        )
 
     env_mode: Literal["local", "prod"] = args.env
     settings = load_ingestion_settings(env_mode)
@@ -745,7 +774,11 @@ def main(argv: list[str] | None = None) -> int:
         bronze_writer=BronzeParquetWriter(settings=r2_settings),
         quarantine_writer=QuarantineWriter(settings=r2_settings),
     )
-    runner.run_all(tickers=tickers, mode=resolved_mode)
+    runner.run_all(
+        tickers=tickers,
+        mode=resolved_mode,
+        ohlcv_lookback_days=args.ohlcv_lookback_days,
+    )
     return 0
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Literal
 
 import pandas as pd
@@ -868,3 +868,50 @@ def test_yfinance_financials_fallback_ytd_normalization_and_fixture_date_clamp()
     assert captured_windows == [(date(2026, 12, 15), date(2026, 12, 25))]
     ohlcv_sum = next(s for s in holiday_summaries if s.pipeline_name == "idx_ohlcv")
     assert ohlcv_sum.watermark_value == "2026-12-23"
+
+    # 6. Verify OHLCV backfill widens price + dividend windows without hammering disclosures
+    backfill_div_starts: list[date] = []
+    backfill_disc_windows: list[tuple[date, date | None]] = []
+
+    class _BackfillMarketProvider(_HolidayAwareMarketProvider):
+        def fetch_ticker_actions(
+            self,
+            yahoo_symbol: str,
+            *,
+            start_date: date,
+        ) -> tuple[pd.Series[float], pd.Series[float]]:
+            backfill_div_starts.append(start_date)
+            return pd.Series(dtype=float), pd.Series(dtype=float)
+
+    class _CapturingBlockedIdx(_BlockedIdx):
+        def collect_disclosures(
+            self,
+            tickers: Sequence[str],
+            *,
+            from_date: date,
+            to_date: date | None = None,
+        ) -> pd.DataFrame:
+            backfill_disc_windows.append((from_date, to_date))
+            raise RuntimeError("IDX 403 blocked")
+
+    captured_windows.clear()
+    backfill_runner = IngestionRunner(
+        run_store=holiday_runs,
+        bronze_writer=BronzeParquetWriter(settings=r2_cfg, s3_client=InMemoryS3Bucket()),
+        quarantine_writer=QuarantineWriter(settings=r2_cfg, s3_client=InMemoryS3Bucket()),
+        market_collector=MarketCollector(
+            provider=_BackfillMarketProvider(), sleep_fn=lambda _: None
+        ),
+        idx_collector=_CapturingBlockedIdx(sleep_fn=lambda _: None),
+    )
+    backfill_runner.run_all(
+        tickers=["BBCA"],
+        as_of_date=date(2026, 12, 25),
+        mode="auto",
+        ohlcv_lookback_days=550,
+    )
+    expected_backfill_start = date(2026, 12, 25) - timedelta(days=550)
+    assert captured_windows == [(expected_backfill_start, date(2026, 12, 25))]
+    assert backfill_div_starts == [expected_backfill_start]
+    # Disclosures stay bounded to the normal 10-day incremental window even during 550d backfill.
+    assert backfill_disc_windows == [(date(2026, 12, 15), date(2026, 12, 25))]
