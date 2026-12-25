@@ -136,7 +136,7 @@ just vps-audit
 ```
 
 ### Deploy Backend Services via Coolify
-1. In Coolify, create a new Project **Arthala ID** -> **Production** -> Add Resource -> **Public/Private GitHub Repository (Docker Compose)** linked to `robitalhazmi/arthala-id` (`main` branch) with Docker Compose Location set to `/infra/coolify/docker-compose.prod.yml`.
+1. In Coolify, create a new Project **Arthala ID** -> **Production** -> Add Resource -> **Public/Private GitHub Repository (Docker Compose)** linked to `robitalhazmi/arthala-id` (`main` branch) with **Base Directory** set to `/` and **Docker Compose Location** set to `/infra/coolify/docker-compose.prod.yml`.
 2. Memory caps and single-worker limits are enforced in `infra/coolify/docker-compose.prod.yml`:
    - `arthala-api`: `mem_limit: 450m`, `--workers 1` on Uvicorn, `expose: ["8000"]`.
    - `arthala-worker`: `mem_limit: 250m`, `expose: ["9101"]` (internal metrics only).

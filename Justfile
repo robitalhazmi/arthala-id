@@ -108,7 +108,7 @@ dbt-check:
 [group('quality')]
 compose-check:
     {{ compose_local }} config -q
-    @if [ -f {{ compose_prod }} ]; then docker compose -f {{ compose_prod }} config -q; fi
+    @if [ -f {{ compose_prod }} ]; then docker compose --project-directory . -f {{ compose_prod }} config -q; fi
 
 # Build multi-stage slim Python 3.12 production images locally (Task 3.5)
 [group('quality')]
