@@ -27,7 +27,7 @@ if [[ -z "${API_URL}" ]]; then
 fi
 
 echo "=== [1/4] Verifying Traefik HTTPS & Core FastAPI Endpoints (${API_URL}) ==="
-for endpoint in "/health" "/v1/status" "/v1/screener?page_size=5" "/v1/tickers/BBCA"; do
+for endpoint in "/health" "/v1/status" "/v1/screener?page_size=5"; do
     status_code="$(curl -sS -o /tmp/arthala_probe.out -w '%{http_code}' --max-time 15 "${API_URL}${endpoint}")"
     if [[ "${status_code}" != "200" ]]; then
         echo "ERROR: GET ${API_URL}${endpoint} returned HTTP ${status_code}" >&2
@@ -36,6 +36,19 @@ for endpoint in "/health" "/v1/status" "/v1/screener?page_size=5" "/v1/tickers/B
     fi
     echo "  OK [200] ${endpoint}"
 done
+
+ticker_code="$(curl -sS -o /tmp/arthala_probe.out -w '%{http_code}' --max-time 15 "${API_URL}/v1/tickers/BBCA")"
+HAS_BBCA="0"
+if [[ "${ticker_code}" == "200" ]]; then
+    HAS_BBCA="1"
+    echo "  OK [200] /v1/tickers/BBCA"
+elif [[ "${ticker_code}" == "404" ]]; then
+    echo "  NOTICE [404] /v1/tickers/BBCA (Neon mart_screener_latest not synced yet — trigger etl_daily.yml)"
+else
+    echo "ERROR: GET ${API_URL}/v1/tickers/BBCA returned HTTP ${ticker_code}" >&2
+    cat /tmp/arthala_probe.out >&2 || true
+    exit 1
+fi
 
 echo "=== [2/4] Verifying Prometheus /metrics & Cloudflare Workers CORS Origin ==="
 metrics_code="$(curl -sS -o /tmp/arthala_metrics.out -w '%{http_code}' --max-time 10 "${API_URL}/metrics")"
@@ -57,21 +70,28 @@ else
 fi
 
 echo "=== [3/4] Running Concurrent Load Burst (${LOAD_REQUESTS} reqs @ concurrency ${LOAD_CONCURRENCY}) ==="
-seq 1 "${LOAD_REQUESTS}" | xargs -n1 -P"${LOAD_CONCURRENCY}" -I{} bash -c '
+seq 1 "${LOAD_REQUESTS}" | xargs -P"${LOAD_CONCURRENCY}" -I{} bash -c '
     idx="$1"
     base="$2"
+    has_bbca="$3"
     case $(( idx % 4 )) in
         0) path="/health" ;;
         1) path="/v1/status" ;;
         2) path="/v1/screener?page_size=10" ;;
-        *) path="/v1/tickers/BBCA" ;;
+        *)
+            if [[ "${has_bbca}" == "1" ]]; then
+                path="/v1/tickers/BBCA"
+            else
+                path="/v1/dividends/calendar?page_size=5"
+            fi
+            ;;
     esac
     code="$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 "${base}${path}")"
     if [[ "${code}" != "200" ]]; then
         echo "FAIL req=${idx} ${path} -> HTTP ${code}" >&2
         exit 1
     fi
-' _ {} "${API_URL}"
+' _ {} "${API_URL}" "${HAS_BBCA}"
 echo "  OK all ${LOAD_REQUESTS} concurrent requests returned HTTP 200"
 
 echo "=== [4/4] Checking Host RAM & Container Memory Caps ==="
