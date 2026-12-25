@@ -8,9 +8,12 @@ import binascii
 import contextlib
 import json
 import os
+import resource
 import ssl
+import sys
 import tempfile
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,7 +21,10 @@ from typing import Any, Literal, Protocol
 
 import structlog
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
-from prometheus_client import Counter, Gauge
+from prometheus_client import REGISTRY, CollectorRegistry, Counter, Gauge
+from prometheus_client.core import GaugeMetricFamily
+from prometheus_client.metrics_core import Metric
+from prometheus_client.registry import Collector
 from pydantic import ValidationError
 
 from apps.worker.worker.anomaly_rules import (
@@ -64,6 +70,145 @@ WORKER_KAFKA_RECONNECTS_TOTAL = Counter(
     "Total Kafka consumer connect/reconnect failures handled by the backoff supervisor",
     labelnames=("reason",),
 )
+WORKER_KAFKA_CONSUMER_LAG = Gauge(
+    "worker_kafka_consumer_lag",
+    "Current Kafka consumer offset lag (end_offset - position) per topic partition",
+    labelnames=("topic", "partition"),
+)
+WORKER_KAFKA_CONSUMER_LAG_TOTAL = Gauge(
+    "worker_kafka_consumer_lag_total",
+    "Aggregate Kafka consumer offset lag across all assigned partitions",
+)
+WORKER_KAFKA_HIGHWATER_OFFSET = Gauge(
+    "worker_kafka_highwater_offset",
+    "Latest Kafka partition end (high-watermark) offset observed by arthala-worker",
+    labelnames=("topic", "partition"),
+)
+
+_CGROUP_UNLIMITED_SENTINEL = 1 << 60
+
+
+def _read_cgroup_int(path: Path) -> int | None:
+    try:
+        raw = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not raw or raw.lower() == "max":
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value >= 0 else None
+
+
+def _read_worker_cgroup_memory(
+    cgroup_root: Path = Path("/sys/fs/cgroup"),
+) -> tuple[int | None, int | None]:
+    """Read Linux cgroup v2/v1 container memory usage & hard cap without Docker socket access."""
+    v2_current = _read_cgroup_int(cgroup_root / "memory.current")
+    if v2_current is not None:
+        inactive_file = 0
+        with contextlib.suppress(OSError):
+            for line in (cgroup_root / "memory.stat").read_text(encoding="utf-8").splitlines():
+                key, _, val = line.partition(" ")
+                if key == "inactive_file":
+                    with contextlib.suppress(ValueError):
+                        inactive_file = max(0, int(val.strip()))
+                    break
+        v2_limit = _read_cgroup_int(cgroup_root / "memory.max")
+        limit = (
+            v2_limit
+            if (v2_limit is not None and 0 < v2_limit < _CGROUP_UNLIMITED_SENTINEL)
+            else None
+        )
+        return max(0, v2_current - inactive_file), limit
+
+    v1_current = _read_cgroup_int(cgroup_root / "memory" / "memory.usage_in_bytes")
+    if v1_current is not None:
+        v1_limit = _read_cgroup_int(cgroup_root / "memory" / "memory.limit_in_bytes")
+        limit = (
+            v1_limit
+            if (v1_limit is not None and 0 < v1_limit < _CGROUP_UNLIMITED_SENTINEL)
+            else None
+        )
+        return v1_current, limit
+
+    ru_maxrss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    rss_bytes = ru_maxrss if sys.platform == "darwin" else ru_maxrss * 1024
+    return max(0, int(rss_bytes)), None
+
+
+class WorkerContainerMemoryCollector(Collector):
+    """Lightweight cgroup memory collector for ``arthala-worker`` (zero cross-service imports)."""
+
+    def __init__(
+        self,
+        service_name: str = "arthala-worker",
+        *,
+        cgroup_root: Path = Path("/sys/fs/cgroup"),
+    ) -> None:
+        self._service_name = service_name
+        self._cgroup_root = cgroup_root
+
+    def describe(self) -> Iterator[Metric]:
+        yield GaugeMetricFamily(
+            "arthala_container_memory_usage_bytes",
+            "Current container working-set memory usage in bytes (Linux cgroup v2/v1)",
+            labels=["service"],
+        )
+        yield GaugeMetricFamily(
+            "arthala_container_memory_limit_bytes",
+            "Configured Docker container hard memory limit in bytes (Linux cgroup v2/v1)",
+            labels=["service"],
+        )
+        yield GaugeMetricFamily(
+            "arthala_container_memory_utilization_ratio",
+            "Container memory utilization ratio (usage_bytes / limit_bytes, 0.0-1.0)",
+            labels=["service"],
+        )
+
+    def collect(self) -> Iterator[Metric]:
+        usage_bytes, limit_bytes = _read_worker_cgroup_memory(self._cgroup_root)
+        usage_family = GaugeMetricFamily(
+            "arthala_container_memory_usage_bytes",
+            "Current container working-set memory usage in bytes (Linux cgroup v2/v1)",
+            labels=["service"],
+        )
+        limit_family = GaugeMetricFamily(
+            "arthala_container_memory_limit_bytes",
+            "Configured Docker container hard memory limit in bytes (Linux cgroup v2/v1)",
+            labels=["service"],
+        )
+        ratio_family = GaugeMetricFamily(
+            "arthala_container_memory_utilization_ratio",
+            "Container memory utilization ratio (usage_bytes / limit_bytes, 0.0-1.0)",
+            labels=["service"],
+        )
+        if usage_bytes is not None:
+            usage_family.add_metric([self._service_name], float(usage_bytes))
+        if limit_bytes is not None and limit_bytes > 0:
+            limit_family.add_metric([self._service_name], float(limit_bytes))
+            if usage_bytes is not None:
+                ratio_family.add_metric([self._service_name], usage_bytes / limit_bytes)
+        yield usage_family
+        yield limit_family
+        yield ratio_family
+
+
+def register_worker_container_memory_collector(
+    service_name: str = "arthala-worker",
+    *,
+    registry: CollectorRegistry = REGISTRY,
+    cgroup_root: Path = Path("/sys/fs/cgroup"),
+) -> bool:
+    """Idempotently register ``WorkerContainerMemoryCollector`` on ``registry``."""
+    collector = WorkerContainerMemoryCollector(service_name, cgroup_root=cgroup_root)
+    try:
+        registry.register(collector)
+    except ValueError:
+        return False
+    return True
 
 
 @dataclass(frozen=True, slots=True)
@@ -373,11 +518,14 @@ class KafkaAlertConsumer:
         *,
         settings: WorkerSettings,
         processor: WorkerEventProcessor,
+        lag_sample_interval_seconds: float = 15.0,
     ) -> None:
         self._settings = settings
         self._processor = processor
+        self._lag_sample_interval_seconds = max(lag_sample_interval_seconds, 0.5)
         self._consumer: AIOKafkaConsumer | None = None
         self._audit_producer: AIOKafkaProducer | None = None
+        self._tracked_partitions: set[tuple[str, int]] = set()
 
     def _kafka_common_kwargs(self) -> dict[str, Any]:
         protocol = self._settings.kafka_security_protocol.strip().upper() or "PLAINTEXT"
@@ -420,6 +568,10 @@ class KafkaAlertConsumer:
 
     async def stop(self) -> None:
         WORKER_KAFKA_CONNECTED.set(0)
+        WORKER_KAFKA_CONSUMER_LAG_TOTAL.set(0)
+        for topic, partition in self._tracked_partitions:
+            WORKER_KAFKA_CONSUMER_LAG.labels(topic=topic, partition=str(partition)).set(0)
+        self._tracked_partitions.clear()
         self._processor._audit = None
         if self._consumer is not None:
             consumer = self._consumer
@@ -432,6 +584,46 @@ class KafkaAlertConsumer:
             with contextlib.suppress(Exception):
                 await producer.stop()
         logger.info("worker.kafka_consumer_stopped")
+
+    async def refresh_consumer_lag(self) -> dict[tuple[str, int], int]:
+        """Sample Kafka end offsets vs consumer position for all assigned partitions."""
+        if self._consumer is None:
+            return {}
+        assigned = sorted(
+            self._consumer.assignment(),
+            key=lambda tp: (str(tp.topic), int(tp.partition)),
+        )
+        current_keys: set[tuple[str, int]] = set()
+        if not assigned:
+            for stale_topic, stale_part in self._tracked_partitions:
+                WORKER_KAFKA_CONSUMER_LAG.labels(topic=stale_topic, partition=str(stale_part)).set(
+                    0
+                )
+            self._tracked_partitions.clear()
+            WORKER_KAFKA_CONSUMER_LAG_TOTAL.set(0)
+            return {}
+
+        end_offsets = await self._consumer.end_offsets(assigned)
+        lags: dict[tuple[str, int], int] = {}
+        total_lag = 0
+        for tp in assigned:
+            topic = str(tp.topic)
+            part = int(tp.partition)
+            key = (topic, part)
+            current_keys.add(key)
+            end_offset = int(end_offsets.get(tp, 0))
+            position = int(await self._consumer.position(tp))
+            lag = max(0, end_offset - position)
+            lags[key] = lag
+            total_lag += lag
+            WORKER_KAFKA_CONSUMER_LAG.labels(topic=topic, partition=str(part)).set(lag)
+            WORKER_KAFKA_HIGHWATER_OFFSET.labels(topic=topic, partition=str(part)).set(end_offset)
+
+        for stale_topic, stale_part in self._tracked_partitions - current_keys:
+            WORKER_KAFKA_CONSUMER_LAG.labels(topic=stale_topic, partition=str(stale_part)).set(0)
+        self._tracked_partitions = current_keys
+        WORKER_KAFKA_CONSUMER_LAG_TOTAL.set(total_lag)
+        return lags
 
     async def _iter_records(self) -> AsyncIterator[IncomingKafkaRecord]:
         if self._consumer is None:
@@ -451,7 +643,20 @@ class KafkaAlertConsumer:
         """Consume Kafka events continuously until ``stop_event`` is triggered."""
         if self._consumer is None:
             raise RuntimeError("KafkaAlertConsumer must be started before running")
+        last_lag_sample = 0.0
         while not stop_event.is_set():
+            now_mono = time.monotonic()
+            if now_mono - last_lag_sample >= self._lag_sample_interval_seconds:
+                try:
+                    await self.refresh_consumer_lag()
+                except Exception as exc:
+                    logger.warning(
+                        "worker.kafka_lag_sample_error",
+                        error_type=type(exc).__name__,
+                        error=str(exc),
+                    )
+                last_lag_sample = now_mono
+
             batches = await self._consumer.getmany(timeout_ms=1000, max_records=50)
             for _tp, messages in batches.items():
                 for msg in messages:

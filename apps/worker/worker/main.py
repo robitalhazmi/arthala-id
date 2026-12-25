@@ -23,6 +23,7 @@ from apps.worker.worker.kafka_consumer import (
     WORKER_KAFKA_RECONNECTS_TOTAL,
     KafkaAlertConsumer,
     WorkerEventProcessor,
+    register_worker_container_memory_collector,
 )
 from apps.worker.worker.telegram_bot import ArthalaTelegramBot, TelegramCommandService
 
@@ -141,6 +142,7 @@ async def run_worker(
     configure_worker_logging(cfg.log_level)
 
     if cfg.worker_metrics_port > 0:
+        register_worker_container_memory_collector("arthala-worker")
         start_http_server(cfg.worker_metrics_port)
         logger.info("worker.metrics_server_started", port=cfg.worker_metrics_port)
 

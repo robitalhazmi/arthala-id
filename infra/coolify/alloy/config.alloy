@@ -1,17 +1,30 @@
 // =============================================================================
 // Arthala ID — by Robit Al Hazmi
-// Grafana Alloy Configuration (100m Coolify VPS Memory Budget)
+// Grafana Alloy Configuration (100m Coolify VPS Memory Budget — Task 5.2)
 //
-// Scrapes Prometheus metrics from `arthala-api:8000/metrics` and
-// `arthala-worker:9101/metrics` and ships them to Grafana Cloud Free Tier.
-// Expanded in Task 5.2 with container memory metrics & Loki log shipping.
+// Ships production telemetry to Grafana Cloud Free Tier with zero extra VPS
+// containers and zero Docker-socket privilege requirements:
+//   1. `arthala-api:8000/metrics`    — FastAPI latency/error rates, LightGBM+SHAP
+//                                      inference, drift/quarantine, cgroup RAM.
+//   2. `arthala-worker:9101/metrics` — Kafka consumer lag per topic/partition,
+//                                      alerts dispatched/deferred, reconnects,
+//                                      cgroup RAM.
+//   3. `prometheus.exporter.self`    — Grafana Alloy RSS & remote-write health.
+//   4. `loki.write`                  — Alloy warning/error internal logs.
+//
+// Active series are filtered via `prometheus.relabel` to stay comfortably under
+// Grafana Cloud Free's 10,000 active-series allowance and Alloy's 100m RAM cap.
 // =============================================================================
 
 logging {
-  level  = "warn"
-  format = "json"
+  level    = "warn"
+  format   = "json"
+  write_to = [loki.relabel.alloy_logs.receiver]
 }
 
+// -----------------------------------------------------------------------------
+// 1. Application Metrics (arthala-api + arthala-worker)
+// -----------------------------------------------------------------------------
 prometheus.scrape "arthala_services" {
   targets = [
     {
@@ -19,21 +32,85 @@ prometheus.scrape "arthala_services" {
       job         = "arthala-api",
       service     = "arthala-api",
       environment = "production",
+      project     = "arthala-id",
     },
     {
       __address__ = "arthala-worker:9101",
       job         = "arthala-worker",
       service     = "arthala-worker",
       environment = "production",
+      project     = "arthala-id",
     },
   ]
   metrics_path    = "/metrics"
   scrape_interval = "30s"
   scrape_timeout  = "10s"
-  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+  forward_to      = [prometheus.relabel.arthala_series_filter.receiver]
 }
 
+prometheus.relabel "arthala_series_filter" {
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+
+  // Keep only high-value SRE, streaming, container-RAM, and MLOps series.
+  rule {
+    source_labels = ["__name__"]
+    regex         = "^(up|http_requests_total|http_request_duration_(highr_)?seconds_(bucket|count|sum)|arthala_api_.*|arthala_container_memory_.*|worker_kafka_.*|worker_alerts_.*|worker_telegram_.*|worker_last_kafka_message_timestamp_seconds|process_resident_memory_bytes|process_cpu_seconds_total|process_open_fds|process_start_time_seconds)$"
+    action        = "keep"
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 2. Grafana Alloy Self-Monitoring (100m VPS Cap & Remote-Write Health)
+// -----------------------------------------------------------------------------
+prometheus.exporter.self "alloy_self" {
+}
+
+prometheus.scrape "alloy_self" {
+  targets         = prometheus.exporter.self.alloy_self.targets
+  scrape_interval = "60s"
+  scrape_timeout  = "10s"
+  forward_to      = [prometheus.relabel.alloy_self_filter.receiver]
+}
+
+prometheus.relabel "alloy_self_filter" {
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+
+  rule {
+    target_label = "job"
+    replacement  = "grafana-alloy"
+  }
+
+  rule {
+    target_label = "service"
+    replacement  = "grafana-alloy"
+  }
+
+  rule {
+    target_label = "environment"
+    replacement  = "production"
+  }
+
+  rule {
+    target_label = "project"
+    replacement  = "arthala-id"
+  }
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = "^(up|alloy_build_info|process_resident_memory_bytes|go_memstats_alloc_bytes|prometheus_remote_write_samples_total|prometheus_remote_write_samples_failed_total|prometheus_remote_write_queue_highest_sent_timestamp_seconds)$"
+    action        = "keep"
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 3. Grafana Cloud Prometheus Remote Write (Tuned for 75 MiB GOMEMLIMIT)
+// -----------------------------------------------------------------------------
 prometheus.remote_write "grafana_cloud" {
+  external_labels = {
+    stack   = "arthala-prod",
+    project = "arthala-id",
+  }
+
   endpoint {
     url = sys.env("GRAFANA_PROM_REMOTE_WRITE_URL")
 
@@ -48,6 +125,39 @@ prometheus.remote_write "grafana_cloud" {
       min_shards           = 1
       max_samples_per_send = 500
       batch_send_deadline  = "15s"
+    }
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 4. Grafana Cloud Loki Log Shipping (Alloy Internal Warnings/Errors)
+// -----------------------------------------------------------------------------
+loki.relabel "alloy_logs" {
+  forward_to = [loki.write.grafana_cloud.receiver]
+
+  rule {
+    target_label = "service"
+    replacement  = "grafana-alloy"
+  }
+
+  rule {
+    target_label = "environment"
+    replacement  = "production"
+  }
+
+  rule {
+    target_label = "project"
+    replacement  = "arthala-id"
+  }
+}
+
+loki.write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_LOKI_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_LOKI_USERNAME")
+      password = sys.env("GRAFANA_CLOUD_API_TOKEN")
     }
   }
 }

@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import logging
+import resource
+import sys
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from pathlib import Path
 
 import structlog
 from fastapi import FastAPI, Request, Response
-from prometheus_client import Counter, Gauge, Histogram
+from prometheus_client import REGISTRY, CollectorRegistry, Counter, Gauge, Histogram
+from prometheus_client.core import GaugeMetricFamily
+from prometheus_client.metrics_core import Metric
+from prometheus_client.registry import Collector
 from prometheus_fastapi_instrumentator import Instrumentator
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -40,6 +46,141 @@ API_DRIFT_DETECTED = Gauge(
 )
 
 _active_model_labels: tuple[str, str] | None = None
+_CGROUP_UNLIMITED_SENTINEL = 1 << 60
+
+
+def _read_int_file(path: Path) -> int | None:
+    try:
+        raw = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not raw or raw.lower() == "max":
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value >= 0 else None
+
+
+def _read_cgroup_v2_inactive_file(cgroup_root: Path) -> int:
+    stat_path = cgroup_root / "memory.stat"
+    try:
+        lines = stat_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return 0
+    for line in lines:
+        key, _, val = line.partition(" ")
+        if key == "inactive_file":
+            try:
+                return max(0, int(val.strip()))
+            except ValueError:
+                return 0
+    return 0
+
+
+def read_cgroup_memory_snapshot(
+    cgroup_root: Path = Path("/sys/fs/cgroup"),
+) -> tuple[int | None, int | None]:
+    """Return ``(working_set_bytes, limit_bytes)`` from Linux cgroup v2/v1 or process RSS."""
+    v2_current = _read_int_file(cgroup_root / "memory.current")
+    if v2_current is not None:
+        inactive_file = _read_cgroup_v2_inactive_file(cgroup_root)
+        usage = max(0, v2_current - inactive_file)
+        v2_limit = _read_int_file(cgroup_root / "memory.max")
+        limit = (
+            v2_limit
+            if (v2_limit is not None and 0 < v2_limit < _CGROUP_UNLIMITED_SENTINEL)
+            else None
+        )
+        return usage, limit
+
+    v1_current = _read_int_file(cgroup_root / "memory" / "memory.usage_in_bytes")
+    if v1_current is not None:
+        v1_limit = _read_int_file(cgroup_root / "memory" / "memory.limit_in_bytes")
+        limit = (
+            v1_limit
+            if (v1_limit is not None and 0 < v1_limit < _CGROUP_UNLIMITED_SENTINEL)
+            else None
+        )
+        return v1_current, limit
+
+    # Local non-container fallback: report process RSS with no artificial cgroup cap.
+    ru_maxrss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    rss_bytes = ru_maxrss if sys.platform == "darwin" else ru_maxrss * 1024
+    return max(0, int(rss_bytes)), None
+
+
+class ContainerMemoryCollector(Collector):
+    """Zero-privilege Prometheus collector exposing Docker cgroup memory usage vs hard cap."""
+
+    def __init__(
+        self,
+        service_name: str,
+        *,
+        cgroup_root: Path = Path("/sys/fs/cgroup"),
+    ) -> None:
+        self._service_name = service_name
+        self._cgroup_root = cgroup_root
+
+    def describe(self) -> Iterator[Metric]:
+        yield GaugeMetricFamily(
+            "arthala_container_memory_usage_bytes",
+            "Current container working-set memory usage in bytes (Linux cgroup v2/v1)",
+            labels=["service"],
+        )
+        yield GaugeMetricFamily(
+            "arthala_container_memory_limit_bytes",
+            "Configured Docker container hard memory limit in bytes (Linux cgroup v2/v1)",
+            labels=["service"],
+        )
+        yield GaugeMetricFamily(
+            "arthala_container_memory_utilization_ratio",
+            "Container memory utilization ratio (usage_bytes / limit_bytes, 0.0-1.0)",
+            labels=["service"],
+        )
+
+    def collect(self) -> Iterator[Metric]:
+        usage_bytes, limit_bytes = read_cgroup_memory_snapshot(self._cgroup_root)
+        usage_family = GaugeMetricFamily(
+            "arthala_container_memory_usage_bytes",
+            "Current container working-set memory usage in bytes (Linux cgroup v2/v1)",
+            labels=["service"],
+        )
+        limit_family = GaugeMetricFamily(
+            "arthala_container_memory_limit_bytes",
+            "Configured Docker container hard memory limit in bytes (Linux cgroup v2/v1)",
+            labels=["service"],
+        )
+        ratio_family = GaugeMetricFamily(
+            "arthala_container_memory_utilization_ratio",
+            "Container memory utilization ratio (usage_bytes / limit_bytes, 0.0-1.0)",
+            labels=["service"],
+        )
+        if usage_bytes is not None:
+            usage_family.add_metric([self._service_name], float(usage_bytes))
+        if limit_bytes is not None and limit_bytes > 0:
+            limit_family.add_metric([self._service_name], float(limit_bytes))
+            if usage_bytes is not None:
+                ratio_family.add_metric([self._service_name], usage_bytes / limit_bytes)
+        yield usage_family
+        yield limit_family
+        yield ratio_family
+
+
+def register_container_memory_collector(
+    service_name: str = "arthala-api",
+    *,
+    registry: CollectorRegistry = REGISTRY,
+    cgroup_root: Path = Path("/sys/fs/cgroup"),
+) -> bool:
+    """Idempotently register ``ContainerMemoryCollector`` on ``registry``."""
+    collector = ContainerMemoryCollector(service_name, cgroup_root=cgroup_root)
+    try:
+        registry.register(collector)
+    except ValueError:
+        return False
+    return True
 
 
 def configure_structured_logging(log_level: str = "INFO") -> None:
@@ -109,6 +250,7 @@ class RequestCorrelationMiddleware(BaseHTTPMiddleware):
 
 def setup_prometheus_metrics(app: FastAPI) -> None:
     """Instrument FastAPI routes and expose Prometheus metrics on ``GET /metrics``."""
+    register_container_memory_collector("arthala-api")
     instrumentator = Instrumentator(
         should_group_status_codes=False,
         should_ignore_untemplated=True,
