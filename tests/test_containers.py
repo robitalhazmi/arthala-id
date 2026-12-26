@@ -132,6 +132,7 @@ def test_coolify_prod_compose_enforces_2gb_vps_guardrails_and_traefik() -> None:
     assert "8000" in [str(p) for p in api["expose"]]
     assert "ports" not in api
     assert "SERVICE_FQDN_ARTHALA_API_8000" in api["environment"]
+    assert "https://arthala.robitalhazmi.com" in api["environment"]["API_CORS_ORIGINS"]
     assert "https://arthala-id.robitalhazmi.workers.dev" in api["environment"]["API_CORS_ORIGINS"]
     assert "healthcheck" in api
     assert "no-new-privileges:true" in api["security_opt"]
@@ -176,7 +177,7 @@ def test_alloy_config_and_verify_prod_script_are_wired_cleanly() -> None:
     verify_text = _read_text(VERIFY_PROD_SCRIPT)
     assert "MAX_VPS_USED_MIB" in verify_text
     assert "1126" in verify_text
-    assert "https://arthala-id.robitalhazmi.workers.dev" in verify_text
+    assert "https://arthala.robitalhazmi.com" in verify_text
     assert "/health" in verify_text
     assert "/v1/screener" in verify_text
     assert "/v1/status" in verify_text

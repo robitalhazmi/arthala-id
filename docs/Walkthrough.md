@@ -142,24 +142,24 @@ just vps-audit
    - `arthala-api`: `mem_limit: 450m`, `--workers 1` on Uvicorn, `expose: ["8000"]`.
    - `arthala-worker`: `mem_limit: 250m`, `expose: ["9101"]` (internal metrics only).
    - `grafana-alloy`: `mem_limit: 100m`, `GOMEMLIMIT=75MiB`, scraping both services' `/metrics`.
-3. Coolify detects `SERVICE_FQDN_ARTHALA_API_8000` on `arthala-api` and attaches Traefik HTTPS automatically (either a free `sslip.io` HTTPS URL for MVP or your custom `https://api.arthala.id`) with zero-downtime `/health` checks.
-4. Paste all production secrets from your untracked `.env.prod` into Coolify's **Environment Variables** tab (ensuring `API_CORS_ORIGINS=https://arthala-id.robitalhazmi.workers.dev` and a strong random `API_JWT_SECRET`), then click **Deploy** and enable **Auto Deploy on push to `main`**.
+3. Coolify detects `SERVICE_FQDN_ARTHALA_API_8000` on `arthala-api` and attaches Traefik HTTPS automatically (set the custom domain such as `https://arthala-api.robitalhazmi.com:8000` in **Configuration → General → Services → `arthala-api` → Domains**, as `SERVICE_FQDN_*` is read-only in Environment Variables) with zero-downtime `/health` checks. Ensure your Cloudflare DNS `A` record for the API subdomain is **DNS only (gray cloud)** so Traefik can complete Let's Encrypt validation.
+4. Paste all production secrets from your untracked `.env.prod` into Coolify's **Environment Variables** tab (ensuring `API_CORS_ORIGINS=https://arthala.robitalhazmi.com,https://arthala-id.robitalhazmi.workers.dev` and a strong random `API_JWT_SECRET`), then click **Deploy** and enable **Auto Deploy on push to `main`**.
 5. Verify Traefik HTTPS, CORS, concurrent load, and the `< 1.1 GB` VPS RAM budget directly on the VPS:
    ```bash
-   CHECK_VPS_RAM=1 bash infra/coolify/verify-prod.sh https://<your-coolify-api-domain>
+   CHECK_VPS_RAM=1 bash infra/coolify/verify-prod.sh https://arthala-api.robitalhazmi.com
    uv run python -m pipelines.ingestion.vps_audit --require-swap --require-ram-budget
    ```
 
 ### Deploy Next.js Frontend (Cloudflare Workers via `vinext` — 0 MiB VPS RAM)
-1. `apps/web` is configured for **Cloudflare Workers Free Tier** via `vinext` (`apps/web/cloudflare.config.ts` + `apps/web/vite.config.ts`) and live at `https://arthala-id.robitalhazmi.workers.dev`.
-2. To redeploy manually from the terminal (or after updating `NEXT_PUBLIC_API_URL` once Task 5.1 deploys `arthala-api` on Coolify `sslip.io`):
+1. `apps/web` is configured for **Cloudflare Workers Free Tier** via `vinext` (`apps/web/cloudflare.config.ts` + `apps/web/vite.config.ts`) and live at `https://arthala.robitalhazmi.com` (Custom Domain attached to the `arthala-id` Worker; `workers.dev` fallback remains available).
+2. To redeploy manually from the terminal (or after updating `NEXT_PUBLIC_API_URL`):
    ```bash
    cd apps/web
    npx cf auth login
-   NEXT_PUBLIC_API_URL=https://<your-coolify-api-domain> npm run deploy:vinext
+   NEXT_PUBLIC_API_URL=https://arthala-api.robitalhazmi.com npm run deploy:vinext
    ```
-3. For automatic deploys on push to `main` via `.github/workflows/deploy_web.yml`, add `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and repository variable `NEXT_PUBLIC_API_URL` (plus optional `NEXT_PUBLIC_MAYAR_PRO_URL` once KYC clears) in GitHub Settings -> Secrets and variables -> Actions.
-4. Confirm `API_CORS_ORIGINS` on FastAPI (`arthala-api`) includes `https://arthala-id.robitalhazmi.workers.dev`.
+3. For automatic deploys on push to `main` via `.github/workflows/deploy_web.yml`, add `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and repository variable `NEXT_PUBLIC_API_URL=https://arthala-api.robitalhazmi.com` (plus optional `NEXT_PUBLIC_MAYAR_PRO_URL` once KYC clears) in GitHub Settings -> Secrets and variables -> Actions.
+4. Confirm `API_CORS_ORIGINS` on FastAPI (`arthala-api`) includes `https://arthala.robitalhazmi.com`.
 
 ---
 

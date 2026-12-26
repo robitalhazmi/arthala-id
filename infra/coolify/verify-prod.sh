@@ -15,7 +15,7 @@ set -euo pipefail
 
 API_URL="${1:-${NEXT_PUBLIC_API_URL:-}}"
 API_URL="${API_URL%/}"
-FRONTEND_ORIGIN="${FRONTEND_ORIGIN:-https://arthala-id.robitalhazmi.workers.dev}"
+FRONTEND_ORIGIN="${FRONTEND_ORIGIN:-https://arthala.robitalhazmi.com}"
 LOAD_REQUESTS="${LOAD_REQUESTS:-24}"
 LOAD_CONCURRENCY="${LOAD_CONCURRENCY:-4}"
 MAX_VPS_USED_MIB="${MAX_VPS_USED_MIB:-1126}" # 1.1 GiB guardrail (AGENTS.md §2.1)

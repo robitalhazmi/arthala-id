@@ -11,7 +11,7 @@ data:
   MLFLOW_MODEL_NAME: "arthala-distress-lgbm"
   API_LOAD_MODEL_FROM_S3: "true"
   API_PRICE_CACHE_TTL_SECONDS: "900"
-  API_CORS_ORIGINS: "https://arthala-id.robitalhazmi.workers.dev"
+  API_CORS_ORIGINS: "https://arthala.robitalhazmi.com,https://arthala-id.robitalhazmi.workers.dev"
   DB_POOL_MIN_SIZE: "1"
   DB_POOL_MAX_SIZE: "5"
   NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: "ArthalaIDBot"
