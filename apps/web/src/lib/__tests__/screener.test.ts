@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { OFFLINE_DEMO_SCREENER_ITEMS } from "@/lib/screener/demoData";
 import {
-  applyLocalScreenerQuery,
   applyScreenerPreset,
   countActiveFilters,
   DEFAULT_SCREENER_FILTERS,
@@ -61,66 +59,5 @@ describe("screener query & filter state helpers", () => {
     const forensicPreset = applyScreenerPreset("forensicWatch");
     expect(forensicPreset.riskTier).toBe("HIGH_RISK");
     expect(forensicPreset.sortBy).toBe("distress_prob");
-  });
-});
-
-describe("applyLocalScreenerQuery (offline IDX fallback engine)", () => {
-  it("filters by sector, valuation, profitability, leverage, yield, and risk tier", () => {
-    const result = applyLocalScreenerQuery(OFFLINE_DEMO_SCREENER_ITEMS, {
-      risk_tier: "SAFE",
-      max_per: 15,
-      min_roe: 15,
-      max_der: 2.0,
-      min_dividend_yield: 5,
-      sort_by: "dividend_yield_pct",
-      sort_dir: "desc",
-      page: 1,
-      page_size: 25,
-    });
-
-    const tickers = result.items.map((item) => item.ticker);
-    expect(tickers).toEqual(["ADRO", "UNTR", "ASII", "TLKM"]);
-    expect(result.total).toBe(4);
-    expect(result.sectors.length).toBeGreaterThanOrEqual(5);
-  });
-
-  it("filters IDX Notasi Khusus / FCA issuers and sorts NULLS LAST cleanly", () => {
-    const fca = applyLocalScreenerQuery(OFFLINE_DEMO_SCREENER_ITEMS, {
-      only_fca: true,
-    });
-    expect(fca.items.map((i) => i.ticker)).toEqual(["WSKT"]);
-    expect(fca.items[0]?.special_notations).toEqual(["E", "L", "X"]);
-
-    const withNull = [
-      ...OFFLINE_DEMO_SCREENER_ITEMS.slice(0, 2),
-      { ...OFFLINE_DEMO_SCREENER_ITEMS[0]!, ticker: "NULLX", per_ttm: null },
-    ];
-    const sortedAsc = applyLocalScreenerQuery(withNull, {
-      sort_by: "per_ttm",
-      sort_dir: "asc",
-    });
-    expect(sortedAsc.items.at(-1)?.ticker).toBe("NULLX");
-  });
-
-  it("paginates deterministically across pages", () => {
-    const p1 = applyLocalScreenerQuery(OFFLINE_DEMO_SCREENER_ITEMS, {
-      sort_by: "market_cap_idr",
-      sort_dir: "desc",
-      page: 1,
-      page_size: 5,
-    });
-    const p2 = applyLocalScreenerQuery(OFFLINE_DEMO_SCREENER_ITEMS, {
-      sort_by: "market_cap_idr",
-      sort_dir: "desc",
-      page: 2,
-      page_size: 5,
-    });
-
-    expect(p1.total).toBe(OFFLINE_DEMO_SCREENER_ITEMS.length);
-    expect(p1.total_pages).toBe(3);
-    expect(p1.items).toHaveLength(5);
-    expect(p2.items).toHaveLength(5);
-    expect(p1.items[0]?.ticker).toBe("BBCA");
-    expect(p2.items[0]?.ticker).not.toBe(p1.items[0]?.ticker);
   });
 });

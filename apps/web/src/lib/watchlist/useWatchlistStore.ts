@@ -4,7 +4,6 @@ import { useSyncExternalStore } from "react";
 
 import type { WatchlistItem } from "@/lib/api/types";
 import {
-  buildDefaultLocalWatchlist,
   loadStoredLocalWatchlist,
   loadStoredSession,
   LOCAL_WATCHLIST_STORAGE_KEY,
@@ -21,7 +20,7 @@ let cachedSessionRaw: string | null | undefined;
 let cachedSessionValue: WebUserSession | null = null;
 
 let cachedWatchlistRaw: string | null | undefined;
-let cachedWatchlistValue: WatchlistItem[] = buildDefaultLocalWatchlist();
+let cachedWatchlistValue: WatchlistItem[] = [];
 
 const SERVER_WATCHLIST_SNAPSHOT: WatchlistItem[] = [];
 

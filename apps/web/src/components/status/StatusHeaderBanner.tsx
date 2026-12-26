@@ -13,33 +13,28 @@ import {
 import type { SystemStatusResponse } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/format";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
-import type { PreviewScenario } from "@/lib/status/demoStatus";
 
 interface StatusHeaderBannerProps {
-  data: SystemStatusResponse;
-  sourceMode: "live" | "preview";
+  data: SystemStatusResponse | null;
+  fetchState: "loading" | "ready" | "error";
   loading: boolean;
   autoRefresh: boolean;
   latencyMs: number | null;
-  previewScenario: PreviewScenario;
   onRefresh: () => void;
   onToggleAutoRefresh: () => void;
-  onChangePreviewScenario: (scenario: PreviewScenario) => void;
 }
 
 export function StatusHeaderBanner({
   data,
-  sourceMode,
+  fetchState,
   loading,
   autoRefresh,
   latencyMs,
-  previewScenario,
   onRefresh,
   onToggleAutoRefresh,
-  onChangePreviewScenario,
 }: StatusHeaderBannerProps) {
   const { locale, t } = useLocale();
-  const isHealthy = data.overall_status === "healthy" && !data.drift_detected;
+  const isHealthy = data !== null && data.overall_status === "healthy" && !data.drift_detected;
 
   return (
     <div className="space-y-4">
@@ -58,21 +53,31 @@ export function StatusHeaderBanner({
 
         <div className="flex flex-wrap items-center gap-2">
           <span
+            data-testid="status-source-badge"
             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold ${
-              sourceMode === "live"
+              fetchState === "ready"
                 ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
-                : "border-sky-500/35 bg-sky-500/10 text-sky-300"
+                : fetchState === "loading"
+                  ? "border-sky-500/35 bg-sky-500/10 text-sky-300"
+                  : "border-rose-500/35 bg-rose-500/10 text-rose-300"
             }`}
           >
-            {sourceMode === "live" ? (
+            {fetchState === "ready" ? (
               <Radio className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+            ) : fetchState === "loading" ? (
+              <RefreshCw
+                className="h-3.5 w-3.5 animate-spin text-sky-400"
+                aria-hidden="true"
+              />
             ) : (
-              <WifiOff className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+              <WifiOff className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
             )}
             <span>
-              {sourceMode === "live"
+              {fetchState === "ready"
                 ? t.statusPage.liveSourceBadge
-                : t.statusPage.demoSourceBadge}
+                : fetchState === "loading"
+                  ? t.common.loading
+                  : t.statusPage.unavailableBadge}
             </span>
           </span>
 
@@ -110,72 +115,57 @@ export function StatusHeaderBanner({
       {/* Overall Health Strip */}
       <div
         className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-4 ${
-          isHealthy
-            ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
-            : "border-amber-500/40 bg-amber-500/10 text-amber-200"
+          data === null
+            ? fetchState === "error"
+              ? "border-rose-500/40 bg-rose-500/10 text-rose-200"
+              : "border-sky-500/35 bg-sky-500/10 text-sky-200"
+            : isHealthy
+              ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
+              : "border-amber-500/40 bg-amber-500/10 text-amber-200"
         }`}
       >
         <div className="flex items-center gap-2.5 text-sm font-bold">
-          {isHealthy ? (
+          {data === null ? (
+            fetchState === "error" ? (
+              <WifiOff className="h-5 w-5 shrink-0 text-rose-400" aria-hidden="true" />
+            ) : (
+              <RefreshCw
+                className="h-5 w-5 shrink-0 animate-spin text-sky-400"
+                aria-hidden="true"
+              />
+            )
+          ) : isHealthy ? (
             <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" aria-hidden="true" />
           ) : (
             <ShieldAlert className="h-5 w-5 shrink-0 text-amber-400" aria-hidden="true" />
           )}
           <span>
-            {isHealthy ? t.statusPage.overallHealthy : t.statusPage.overallDegraded}
+            {data === null
+              ? fetchState === "error"
+                ? t.statusPage.overallUnavailable
+                : t.statusPage.overallLoading
+              : isHealthy
+                ? t.statusPage.overallHealthy
+                : t.statusPage.overallDegraded}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4 font-mono text-xs opacity-90">
-          {latencyMs !== null && sourceMode === "live" && (
-            <span className="inline-flex items-center gap-1.5">
-              <Activity className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>
-                {t.statusPage.latencyLabel}: {latencyMs} ms
+        {data !== null && (
+          <div className="flex flex-wrap items-center gap-4 font-mono text-xs opacity-90">
+            {latencyMs !== null && (
+              <span className="inline-flex items-center gap-1.5">
+                <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {t.statusPage.latencyLabel}: {latencyMs} ms
+                </span>
               </span>
+            )}
+            <span>
+              {t.statusPage.checkedAt}: {formatDateTime(data.checked_at_utc, locale)}
             </span>
-          )}
-          <span>
-            {t.statusPage.checkedAt}: {formatDateTime(data.checked_at_utc, locale)}
-          </span>
-        </div>
-      </div>
-
-      {/* Offline Preview Notice & Scenario Switcher */}
-      {sourceMode === "preview" && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-xs text-sky-200">
-          <p className="max-w-3xl leading-relaxed">{t.statusPage.demoBanner}</p>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-semibold text-sky-300/80">
-              {t.statusPage.scenarioLabel}:
-            </span>
-            <div className="inline-flex rounded-lg border border-sky-500/30 bg-slate-950/70 p-0.5">
-              <button
-                type="button"
-                onClick={() => onChangePreviewScenario("healthy")}
-                className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  previewScenario === "healthy"
-                    ? "bg-emerald-500/20 text-emerald-300"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                {t.statusPage.scenarioHealthy}
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangePreviewScenario("drift_alert")}
-                className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  previewScenario === "drift_alert"
-                    ? "bg-amber-500/20 text-amber-300"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                {t.statusPage.scenarioDrift}
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
