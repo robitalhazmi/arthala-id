@@ -174,6 +174,11 @@ ON CONFLICT (ticker) DO UPDATE SET
     updated_at = NOW();
 """
 
+SQL_ENSURE_QUARTERLY_FINANCIALS_CASH_COL = (
+    "ALTER TABLE fct_quarterly_financials "
+    "ADD COLUMN IF NOT EXISTS cash_and_equivalents_idr NUMERIC(20, 2);"
+)
+
 SQL_UPSERT_QUARTERLY_FINANCIALS = """
 INSERT INTO fct_quarterly_financials (
     ticker,
@@ -186,10 +191,11 @@ INSERT INTO fct_quarterly_financials (
     total_liabilities_idr,
     total_equity_idr,
     short_term_debt_idr,
+    cash_and_equivalents_idr,
     eps,
     filing_date
 )
-VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT (ticker, fiscal_year, fiscal_quarter) DO UPDATE SET
     revenue_idr = EXCLUDED.revenue_idr,
     net_income_idr = EXCLUDED.net_income_idr,
@@ -198,6 +204,10 @@ ON CONFLICT (ticker, fiscal_year, fiscal_quarter) DO UPDATE SET
     total_liabilities_idr = EXCLUDED.total_liabilities_idr,
     total_equity_idr = EXCLUDED.total_equity_idr,
     short_term_debt_idr = EXCLUDED.short_term_debt_idr,
+    cash_and_equivalents_idr = COALESCE(
+        EXCLUDED.cash_and_equivalents_idr,
+        fct_quarterly_financials.cash_and_equivalents_idr
+    ),
     eps = EXCLUDED.eps,
     filing_date = EXCLUDED.filing_date;
 """
@@ -476,6 +486,7 @@ def build_quarterly_financials_params(fin_df: pd.DataFrame) -> list[tuple[Any, .
             _clean_float(row.get("total_liabilities_idr"), 2),
             _clean_float(row.get("total_equity_idr"), 2),
             _clean_float(row.get("short_term_debt_idr"), 2),
+            _clean_float(row.get("cash_and_equivalents_idr"), 2),
             _clean_float(row.get("eps"), 4),
             _clean_date(row.get("filing_date")),
         )
@@ -711,7 +722,18 @@ class PostgresNeonBatchWriter:
         return self._execute_chunks(SQL_UPSERT_DIM_TICKERS, rows)
 
     def upsert_quarterly_financials(self, rows: Sequence[tuple[Any, ...]]) -> int:
-        return self._execute_chunks(SQL_UPSERT_QUARTERLY_FINANCIALS, rows)
+        if not rows:
+            return 0
+        with psycopg.connect(self._postgres_url, prepare_threshold=None) as conn:
+            with conn.cursor() as cur:
+                cur.execute(SQL_ENSURE_QUARTERLY_FINANCIALS_CASH_COL)
+                for offset in range(0, len(rows), self._chunk_size):
+                    cur.executemany(
+                        SQL_UPSERT_QUARTERLY_FINANCIALS,
+                        rows[offset : offset + self._chunk_size],
+                    )
+            conn.commit()
+        return len(rows)
 
     def upsert_dividend_calendar(self, rows: Sequence[tuple[Any, ...]]) -> int:
         if not rows:

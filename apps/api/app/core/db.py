@@ -321,6 +321,7 @@ class PostgresApiRepository:
             max_size=self._settings.db_pool_max_size,
         )
         await self._ensure_users_password_hash_column()
+        await self._ensure_quarterly_financials_cash_column()
 
     async def _ensure_users_password_hash_column(self) -> None:
         """Idempotently ensure additive ``users.password_hash`` exists on older DBs."""
@@ -357,6 +358,43 @@ class PostgresApiRepository:
             logger.info("api.users_password_hash_column_ensured")
         except Exception as exc:
             logger.warning("api.users_password_hash_column_check_failed", error=str(exc))
+
+    async def _ensure_quarterly_financials_cash_column(self) -> None:
+        """Idempotently ensure additive ``fct_quarterly_financials.cash_and_equivalents_idr``."""
+        if self._pool is None:
+            return
+        try:
+            async with self._pool.connection() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(
+                        """
+                        SELECT 1 AS ok
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = 'fct_quarterly_financials'
+                          AND column_name = 'cash_and_equivalents_idr';
+                        """
+                    )
+                    if await cur.fetchone() is not None:
+                        return
+                    await cur.execute(
+                        """
+                        SELECT 1 AS ok
+                        FROM information_schema.tables
+                        WHERE table_schema = 'public'
+                          AND table_name = 'fct_quarterly_financials';
+                        """
+                    )
+                    if await cur.fetchone() is None:
+                        return
+                    await cur.execute(
+                        "ALTER TABLE fct_quarterly_financials "
+                        "ADD COLUMN IF NOT EXISTS cash_and_equivalents_idr NUMERIC(20, 2);"
+                    )
+                await conn.commit()
+            logger.info("api.quarterly_financials_cash_column_ensured")
+        except Exception as exc:
+            logger.warning("api.quarterly_financials_cash_column_check_failed", error=str(exc))
 
     async def close(self) -> None:
         """Close the async Postgres pool cleanly on shutdown."""
@@ -580,6 +618,7 @@ class PostgresApiRepository:
                 total_liabilities_idr,
                 total_equity_idr,
                 short_term_debt_idr,
+                cash_and_equivalents_idr,
                 eps,
                 filing_date
             FROM fct_quarterly_financials

@@ -238,6 +238,7 @@ def test_parameter_builders_clean_edge_cases_and_preserve_sql_contract() -> None
                 "total_liabilities_idr": 1_190_000.0,
                 "total_equity_idr": 260_000.0,
                 "short_term_debt_idr": float("nan"),
+                "cash_and_equivalents_idr": 95_000.0,
                 "eps": float("inf"),
                 "filing_date": "2026-10-28",
             },
@@ -252,7 +253,9 @@ def test_parameter_builders_clean_edge_cases_and_preserve_sql_contract() -> None
     fin_params = build_quarterly_financials_params(fin_df)
     assert len(fin_params) == 1
     assert fin_params[0][9] is None  # NaN scrubbed to None
-    assert fin_params[0][10] is None  # +inf scrubbed to None
+    assert fin_params[0][10] == 95_000.0  # cash_and_equivalents_idr preserved
+    assert fin_params[0][11] is None  # +inf eps scrubbed to None
+    assert fin_params[0][12] == date(2026, 10, 28)
 
     corp_df = pd.DataFrame(
         [
@@ -440,6 +443,9 @@ def test_postgres_neon_batch_writer_pgbouncer_safe_and_cli_main(
         def __exit__(self, *args: object) -> None:
             return None
 
+        def execute(self, sql: str) -> None:
+            executed_batches.append((sql.strip().splitlines()[0], 1))
+
         def executemany(self, sql: str, params_seq: Sequence[tuple[Any, ...]]) -> None:
             executed_batches.append((sql.strip().splitlines()[0], len(params_seq)))
 
@@ -499,6 +505,31 @@ def test_postgres_neon_batch_writer_pgbouncer_safe_and_cli_main(
     assert len(executed_batches) == 2
     assert "DELETE FROM fct_dividend_calendar" in executed_batches[0][0]
     assert "INSERT INTO fct_dividend_calendar" in executed_batches[1][0]
+
+    # Verify upsert_quarterly_financials ensures additive cash_and_equivalents_idr column
+    executed_batches.clear()
+    fin_sample: list[tuple[Any, ...]] = [
+        (
+            "ASII",
+            2026,
+            3,
+            245_000.0,
+            25_000.0,
+            26_000.0,
+            470_000.0,
+            220_000.0,
+            250_000.0,
+            64_000.0,
+            47_500.0,
+            544.0,
+            date(2026, 10, 30),
+        ),
+    ]
+    assert pg_writer.upsert_quarterly_financials(fin_sample) == 1
+    assert pg_writer.upsert_quarterly_financials([]) == 0
+    assert len(executed_batches) == 2
+    assert "ADD COLUMN IF NOT EXISTS cash_and_equivalents_idr" in executed_batches[0][0]
+    assert "INSERT INTO fct_quarterly_financials" in executed_batches[1][0]
 
     # Verify build_source_reader fallback when DuckDB file does not exist
     empty_settings = NeonSyncSettings(DBT_DUCKDB_PATH=str(tmp_path / "missing.duckdb"))

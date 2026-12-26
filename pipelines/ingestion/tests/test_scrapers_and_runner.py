@@ -1002,3 +1002,83 @@ def test_idx_dividend_fiscal_year_and_business_day_dates() -> None:
             assert date.fromisoformat(str(rec[col])).weekday() < 5, (
                 f"{rec['ticker']} {col}={rec[col]} fell on a weekend"
             )
+
+
+def test_yfinance_financials_fallback_retries_transient_empty_ticker_frames() -> None:
+    """Verify transient empty Yahoo statements (e.g. rate-limited WSKT) retry with backoff."""
+    fy24 = pd.Timestamp("2024-12-31")
+    valid_raw = RawYFinanceFinancials(
+        quarterly_income=pd.DataFrame(),
+        quarterly_balance=pd.DataFrame(),
+        quarterly_cashflow=pd.DataFrame(),
+        annual_income=pd.DataFrame(
+            {fy24: [10.7e12, -2.59e12, -0.9e12, 28.8e9]},
+            index=["Total Revenue", "Net Income", "EBIT", "Basic Average Shares"],
+        ),
+        annual_balance=pd.DataFrame(
+            {fy24: [77.2e12, 2.8e12, 69.3e12, 1.1e12, -14.0e12]},
+            index=[
+                "Total Assets",
+                "Stockholders Equity",
+                "Total Liabilities Net Minority Interest",
+                "Cash And Cash Equivalents",
+                "Retained Earnings",
+            ],
+        ),
+        annual_cashflow=pd.DataFrame({fy24: [-1.1e12]}, index=["Operating Cash Flow"]),
+        info={"financialCurrency": "IDR"},
+    )
+    empty_raw = RawYFinanceFinancials(
+        quarterly_income=pd.DataFrame(),
+        quarterly_balance=pd.DataFrame(),
+        quarterly_cashflow=pd.DataFrame(),
+        annual_income=pd.DataFrame(),
+        annual_balance=pd.DataFrame(),
+        annual_cashflow=pd.DataFrame(),
+        info={},
+    )
+    attempts: dict[str, int] = {"WSKT.JK": 0, "ZZZZ.JK": 0}
+
+    class _FlakyFinancialsProvider:
+        def fetch_ohlcv_batch(
+            self,
+            yahoo_symbols: Sequence[str],
+            *,
+            start_date: date,
+            end_date: date,
+        ) -> pd.DataFrame:
+            return pd.DataFrame()
+
+        def fetch_ticker_actions(
+            self,
+            yahoo_symbol: str,
+            *,
+            start_date: date,
+        ) -> tuple[pd.Series[float], pd.Series[float]]:
+            return pd.Series(dtype=float), pd.Series(dtype=float)
+
+        def fetch_ticker_financials(self, yahoo_symbol: str) -> RawYFinanceFinancials:
+            attempts[yahoo_symbol] = attempts.get(yahoo_symbol, 0) + 1
+            if yahoo_symbol == "WSKT.JK" and attempts[yahoo_symbol] >= 2:
+                return valid_raw
+            return empty_raw
+
+    sleep_calls: list[float] = []
+    collector = MarketCollector(
+        provider=_FlakyFinancialsProvider(),
+        max_retries=3,
+        base_backoff_seconds=0.01,
+        sleep_fn=sleep_calls.append,
+    )
+    df = collector.collect_financials_fallback(
+        ["WSKT", "ZZZZ"],
+        as_of_date=date(2026, 12, 26),
+    )
+
+    assert attempts["WSKT.JK"] == 2
+    assert attempts["ZZZZ.JK"] == 3
+    assert len(df) == 1
+    assert df.iloc[0]["ticker"] == "WSKT"
+    assert df.iloc[0]["fiscal_year"] == 2024
+    assert df.iloc[0]["cash_and_equivalents_idr"] == 1.1e12
+    assert len(sleep_calls) >= 3

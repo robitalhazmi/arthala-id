@@ -307,6 +307,7 @@ class _FakeApiRepository:
                     "total_liabilities_idr": 1_170_000_000_000_000.0,
                     "total_equity_idr": 250_000_000_000_000.0,
                     "short_term_debt_idr": 12_000_000_000_000.0,
+                    "cash_and_equivalents_idr": 90_000_000_000_000.0,
                     "eps": 215.0,
                     "filing_date": date(2026, 7, 29),
                 },
@@ -321,9 +322,27 @@ class _FakeApiRepository:
                     "total_liabilities_idr": 1_190_000_000_000_000.0,
                     "total_equity_idr": 260_000_000_000_000.0,
                     "short_term_debt_idr": 11_000_000_000_000.0,
+                    "cash_and_equivalents_idr": 95_000_000_000_000.0,
                     "eps": 332.0,
                     "filing_date": date(2026, 10, 28),
                 },
+            ],
+            "ASII": [
+                {
+                    "ticker": "ASII",
+                    "fiscal_year": 2026,
+                    "fiscal_quarter": 3,
+                    "revenue_idr": 245_000_000_000_000.0,
+                    "net_income_idr": 25_000_000_000_000.0,
+                    "operating_cf_idr": 26_000_000_000_000.0,
+                    "total_assets_idr": 470_000_000_000_000.0,
+                    "total_liabilities_idr": 220_000_000_000_000.0,
+                    "total_equity_idr": 250_000_000_000_000.0,
+                    "short_term_debt_idr": 64_000_000_000_000.0,
+                    "cash_and_equivalents_idr": 47_500_000_000_000.0,
+                    "eps": 544.0,
+                    "filing_date": date(2026, 10, 30),
+                }
             ],
             "WSKT": [
                 {
@@ -337,6 +356,7 @@ class _FakeApiRepository:
                     "total_liabilities_idr": 88_000_000_000_000.0,
                     "total_equity_idr": -6_000_000_000_000.0,
                     "short_term_debt_idr": 19_000_000_000_000.0,
+                    "cash_and_equivalents_idr": 1_100_000_000_000.0,
                     "eps": -108.0,
                     "filing_date": date(2026, 10, 28),
                 }
@@ -1411,6 +1431,14 @@ def test_online_ticker_inference_populates_all_21_features_including_sector_perc
         assert sent["accruals_sector_pct"] == 100.0
         assert sent["beneish_m_sector_pct"] == 50.0
         assert sent["dividend_streak_3y"] == 0
+        # Verify cash_and_equivalents_idr is included in short_term_debt_pressure denominator
+        # matching dbt Gold feat_distress_anomaly.sql: 11T / (95T + 47.5T) = 0.0772
+        assert sent["short_term_debt_pressure"] == round(11.0 / (95.0 + 47.5), 4)
+
+        # Verify cash-rich non-bank corporate (ASII): 64T / (47.5T + 26T) = 0.8707 (NOT 1.85!)
+        asii_resp = client.post("/v1/predict/distress", json={"ticker": "ASII", "top_k": 3})
+        assert asii_resp.status_code == 200
+        assert captured_features[-1]["short_term_debt_pressure"] == round(64.0 / (47.5 + 26.0), 4)
 
         # No SHAP driver should show N/A when all 21 features are present
         for driver in body["shap_top3_en"] + body["shap_top3_id"]:

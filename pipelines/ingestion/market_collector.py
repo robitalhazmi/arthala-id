@@ -173,13 +173,15 @@ class YFinanceMarketProvider:
             info = {}
 
         q_inc = _safe_frame("quarterly_income_stmt", track_error=True)
-        q_bal = _safe_frame("quarterly_balance_sheet")
+        q_bal = _safe_frame("quarterly_balance_sheet", track_error=True)
         q_cf = _safe_frame("quarterly_cashflow")
         a_inc = _safe_frame("income_stmt", track_error=True)
-        a_bal = _safe_frame("balance_sheet")
+        a_bal = _safe_frame("balance_sheet", track_error=True)
         a_cf = _safe_frame("cashflow")
 
-        if q_inc.empty and a_inc.empty and errors:
+        no_quarterly = q_inc.empty or q_bal.empty
+        no_annual = a_inc.empty or a_bal.empty
+        if no_quarterly and no_annual and errors:
             raise errors[0]
 
         return RawYFinanceFinancials(
@@ -196,6 +198,10 @@ class YFinanceMarketProvider:
 def _jitter_fraction() -> float:
     """Cryptographically safe jitter fraction in [0.0, 0.5) (avoids S311 bandit warning)."""
     return (secrets.randbelow(500)) / 1000.0
+
+
+class _EmptyFinancialsError(RuntimeError):
+    """Internal retryable signal when Yahoo Finance transiently returns empty statements."""
 
 
 def _previous_business_day(dt: date) -> date:
@@ -454,14 +460,35 @@ class MarketCollector:
         for batch in chunk_tickers(tickers, self._batch_size):
             for ticker in batch:
                 if ticker_idx > 0:
-                    self._sleep_fn(0.15 + _jitter_fraction() * 0.3)
+                    self._sleep_fn(0.35 + _jitter_fraction() * 0.35)
                 ticker_idx += 1
                 yahoo_sym = to_yahoo_symbol(ticker)
-                try:
-                    raw_fin: RawYFinanceFinancials = self._call_with_backoff(
-                        f"fetch_ticker_financials({ticker})",
-                        functools.partial(fetch_fn, yahoo_sym),
+
+                def _fetch_and_normalize(
+                    sym: str = yahoo_sym,
+                    tkr: str = ticker,
+                ) -> list[dict[str, Any]]:
+                    raw_fin: RawYFinanceFinancials = fetch_fn(sym)
+                    normalized = normalize_yfinance_financials(
+                        tkr, raw_fin, as_of_date=resolved_date
                     )
+                    if not normalized:
+                        raise _EmptyFinancialsError(
+                            f"Empty Yahoo Finance financial statements for {tkr}"
+                        )
+                    return normalized
+
+                try:
+                    ticker_rows: list[dict[str, Any]] = self._call_with_backoff(
+                        f"fetch_ticker_financials({ticker})",
+                        _fetch_and_normalize,
+                    )
+                except _EmptyFinancialsError:
+                    logger.warning(
+                        "market_collector.financials_ticker_empty",
+                        ticker=ticker,
+                    )
+                    continue
                 except Exception as exc:
                     logger.warning(
                         "market_collector.financials_ticker_failed",
@@ -469,14 +496,6 @@ class MarketCollector:
                         error=str(exc),
                     )
                     continue
-                ticker_rows = normalize_yfinance_financials(
-                    ticker, raw_fin, as_of_date=resolved_date
-                )
-                if not ticker_rows:
-                    logger.warning(
-                        "market_collector.financials_ticker_empty",
-                        ticker=ticker,
-                    )
                 records.extend(ticker_rows)
 
         if not records:
