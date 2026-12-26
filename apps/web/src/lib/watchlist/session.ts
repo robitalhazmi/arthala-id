@@ -3,11 +3,11 @@ import type {
   AuthUserProfile,
   PlanTier,
   ScreenerItem,
+  TickerDetailResponse,
   WatchlistItem,
   WatchlistUpsertRequest,
 } from "@/lib/api/types";
 import { normalizeTicker } from "@/lib/format";
-import { OFFLINE_DEMO_SCREENER_ITEMS } from "@/lib/screener/demoData";
 
 export const FREE_WATCHLIST_LIMIT = 5;
 export const SESSION_STORAGE_KEY = "arthala_web_session";
@@ -48,14 +48,12 @@ export function createWatchlistItemFromScreener(
 ): WatchlistItem | null {
   const ticker = normalizeTicker(rawTicker);
   if (!ticker || ticker.length < 2) return null;
-  const matched =
-    screenerByTicker?.get(ticker) ??
-    OFFLINE_DEMO_SCREENER_ITEMS.find((row) => row.ticker === ticker);
+  const matched = screenerByTicker?.get(ticker);
 
   return {
     ticker,
-    company_name: matched?.company_name ?? `PT ${ticker} Indonesia Tbk`,
-    sector: matched?.sector ?? "IDX Listed",
+    company_name: matched?.company_name ?? ticker,
+    sector: matched?.sector ?? null,
     alert_on_disclosure: prefs?.alert_on_disclosure ?? true,
     alert_on_anomaly: prefs?.alert_on_anomaly ?? true,
     alert_on_dividend: prefs?.alert_on_dividend ?? true,
@@ -70,11 +68,27 @@ export function createWatchlistItemFromScreener(
   };
 }
 
-export function createWatchlistItemFromDemo(
-  rawTicker: string,
+export function createWatchlistItemFromTickerDetail(
+  detail: TickerDetailResponse,
   prefs?: Partial<Omit<WatchlistUpsertRequest, "ticker">>,
-): WatchlistItem | null {
-  return createWatchlistItemFromScreener(rawTicker, undefined, prefs);
+): WatchlistItem {
+  const { profile, latest } = detail;
+  return {
+    ticker: normalizeTicker(profile.ticker),
+    company_name: profile.company_name,
+    sector: profile.sector ?? null,
+    alert_on_disclosure: prefs?.alert_on_disclosure ?? true,
+    alert_on_anomaly: prefs?.alert_on_anomaly ?? true,
+    alert_on_dividend: prefs?.alert_on_dividend ?? true,
+    alert_on_risk_shift: prefs?.alert_on_risk_shift ?? true,
+    created_at: new Date().toISOString(),
+    as_of_date: latest?.as_of_date ?? null,
+    close_price: latest?.close_price ?? null,
+    daily_change_pct: latest?.daily_change_pct ?? null,
+    dividend_yield_pct: latest?.dividend_yield_pct ?? null,
+    distress_prob: latest?.distress_prob ?? null,
+    risk_tier: latest?.risk_tier ?? null,
+  };
 }
 
 /**
@@ -112,14 +126,6 @@ export function hydrateWatchlistItemsWithScreener(
       risk_tier: live.risk_tier,
     };
   });
-}
-
-export const DEFAULT_LOCAL_WATCHLIST_TICKERS = ["BBCA", "BBRI", "ASII"] as const;
-
-export function buildDefaultLocalWatchlist(): WatchlistItem[] {
-  return DEFAULT_LOCAL_WATCHLIST_TICKERS.map((t) => createWatchlistItemFromDemo(t)).filter(
-    (item): item is WatchlistItem => item !== null,
-  );
 }
 
 export function canAddTickerToWatchlist(
@@ -213,15 +219,15 @@ export function saveStoredSession(session: WebUserSession | null): void {
 }
 
 export function loadStoredLocalWatchlist(): WatchlistItem[] {
-  if (typeof window === "undefined") return buildDefaultLocalWatchlist();
+  if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(LOCAL_WATCHLIST_STORAGE_KEY);
-    if (!raw) return buildDefaultLocalWatchlist();
+    if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return buildDefaultLocalWatchlist();
+    if (!Array.isArray(parsed)) return [];
     return parsed as WatchlistItem[];
   } catch {
-    return buildDefaultLocalWatchlist();
+    return [];
   }
 }
 

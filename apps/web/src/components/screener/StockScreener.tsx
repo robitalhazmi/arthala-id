@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  AlertCircle,
   ArrowDownUp,
   ChevronLeft,
   ChevronRight,
@@ -10,6 +9,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
+  WifiOff,
 } from "lucide-react";
 
 import { ScreenerFilterSidebar } from "@/components/screener/ScreenerFilterSidebar";
@@ -22,9 +22,7 @@ import {
 } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
-import { OFFLINE_DEMO_SCREENER_ITEMS } from "@/lib/screener/demoData";
 import {
-  applyLocalScreenerQuery,
   applyScreenerPreset,
   countActiveFilters,
   DEFAULT_SCREENER_FILTERS,
@@ -61,17 +59,10 @@ export function StockScreener() {
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [retryCounter, setRetryCounter] = useState(0);
 
-  const [apiResult, setApiResult] = useState<{
-    data: ScreenerResponse;
-    source: "live" | "demo";
-  }>(() => ({
-    data: applyLocalScreenerQuery(
-      OFFLINE_DEMO_SCREENER_ITEMS,
-      toScreenerQueryParams(DEFAULT_SCREENER_FILTERS),
-    ),
-    source: "demo",
-  }));
-  const [isFetching, setIsFetching] = useState(false);
+  const [data, setData] = useState<ScreenerResponse | null>(null);
+  const [knownSectors, setKnownSectors] = useState<string[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [isFetching, setIsFetching] = useState(true);
 
   // Debounce free-text search to avoid spamming GET /v1/screener on every keystroke.
   useEffect(() => {
@@ -92,20 +83,22 @@ export function StockScreener() {
 
     async function fetchScreener() {
       setIsFetching(true);
+      setStatus((prev) => (prev === "error" ? "loading" : prev));
       try {
         const live = await arthalaApi.getScreener(queryParams, {
           signal: controller.signal,
         });
         if (!cancelled) {
-          setApiResult({ data: live, source: "live" });
+          setData(live);
+          if (live.sectors.length > 0) {
+            setKnownSectors(live.sectors);
+          }
+          setStatus("ready");
         }
       } catch {
         if (controller.signal.aborted || cancelled) return;
-        const fallback = applyLocalScreenerQuery(
-          OFFLINE_DEMO_SCREENER_ITEMS,
-          queryParams,
-        );
-        setApiResult({ data: fallback, source: "demo" });
+        setData(null);
+        setStatus("error");
       } finally {
         if (!cancelled) {
           setIsFetching(false);
@@ -121,7 +114,7 @@ export function StockScreener() {
   }, [queryParams, retryCounter]);
 
   const activeCount = useMemo(() => countActiveFilters(filters), [filters]);
-  const { data, source } = apiResult;
+  const sectors = data?.sectors.length ? data.sectors : knownSectors;
 
   function updateFilters(patch: Partial<ScreenerFilterState>) {
     setFilters((prev) => ({
@@ -161,15 +154,21 @@ export function StockScreener() {
     });
   }
 
-  const startIdx = data.total === 0 ? 0 : (data.page - 1) * data.page_size + 1;
-  const endIdx = Math.min(data.total, data.page * data.page_size);
-  const summaryText = t.screener.resultsSummary
-    .replace("{start}", String(startIdx))
-    .replace("{end}", String(endIdx))
-    .replace("{total}", String(data.total));
-  const pageIndicatorText = t.screener.pageIndicator
-    .replace("{page}", String(data.page))
-    .replace("{totalPages}", String(Math.max(1, data.total_pages)));
+  const startIdx = !data || data.total === 0 ? 0 : (data.page - 1) * data.page_size + 1;
+  const endIdx = data ? Math.min(data.total, data.page * data.page_size) : 0;
+  const summaryText = data
+    ? t.screener.resultsSummary
+        .replace("{start}", String(startIdx))
+        .replace("{end}", String(endIdx))
+        .replace("{total}", String(data.total))
+    : status === "error"
+      ? t.screener.unavailableBadge
+      : t.screener.loadingTitle;
+  const pageIndicatorText = data
+    ? t.screener.pageIndicator
+        .replace("{page}", String(data.page))
+        .replace("{totalPages}", String(Math.max(1, data.total_pages)))
+    : "";
 
   return (
     <section
@@ -187,20 +186,28 @@ export function StockScreener() {
             <span
               data-testid="screener-source-badge"
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                source === "live"
+                status === "ready"
                   ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-300"
-                  : "border-amber-500/35 bg-amber-500/12 text-amber-300"
+                  : status === "loading"
+                    ? "border-sky-500/35 bg-sky-500/12 text-sky-300"
+                    : "border-rose-500/35 bg-rose-500/12 text-rose-300"
               }`}
             >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  source === "live" ? "bg-emerald-400" : "bg-amber-400"
+                  status === "ready"
+                    ? "bg-emerald-400"
+                    : status === "loading"
+                      ? "animate-pulse bg-sky-400"
+                      : "bg-rose-400"
                 }`}
               />
               <span>
-                {source === "live"
+                {status === "ready"
                   ? t.screener.liveSourceBadge
-                  : t.screener.demoSourceBadge}
+                  : status === "loading"
+                    ? t.common.loading
+                    : t.screener.unavailableBadge}
               </span>
             </span>
           </div>
@@ -225,27 +232,6 @@ export function StockScreener() {
           ))}
         </div>
       </div>
-
-      {/* Offline Demo Fallback Banner */}
-      {source === "demo" && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/8 px-4 py-3 text-xs text-amber-200">
-          <div className="flex items-start gap-2">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
-            <p className="leading-relaxed">{t.screener.demoBanner}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setRetryCounter((n) => n + 1)}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/25"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`}
-              aria-hidden="true"
-            />
-            <span>{t.screener.retryLive}</span>
-          </button>
-        </div>
-      )}
 
       {/* Mobile Controls Bar */}
       <div className="mt-5 flex flex-wrap items-center gap-2 lg:hidden">
@@ -309,7 +295,7 @@ export function StockScreener() {
         <div className="mt-4 lg:hidden">
           <ScreenerFilterSidebar
             filters={filters}
-            sectors={data.sectors}
+            sectors={sectors}
             activeCount={activeCount}
             onChange={updateFilters}
             onReset={handleReset}
@@ -323,7 +309,7 @@ export function StockScreener() {
         <aside className="hidden lg:sticky lg:top-20 lg:block">
           <ScreenerFilterSidebar
             filters={filters}
-            sectors={data.sectors}
+            sectors={sectors}
             activeCount={activeCount}
             onChange={updateFilters}
             onReset={handleReset}
@@ -343,7 +329,7 @@ export function StockScreener() {
               )}
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              {data.as_of_date && (
+              {data?.as_of_date && (
                 <span className="font-mono text-[11px] text-slate-400">
                   {t.screener.asOfLabel}: {formatDate(data.as_of_date, locale)}
                 </span>
@@ -367,8 +353,63 @@ export function StockScreener() {
             </div>
           </div>
 
-          {/* Table / Mobile Cards / Empty State */}
-          {data.items.length === 0 ? (
+          {/* Loading Skeleton / Error State / Live Results */}
+          {status === "error" ? (
+            <div
+              role="alert"
+              data-testid="screener-error-state"
+              className="rounded-2xl border border-rose-500/30 bg-[#0c1424] px-6 py-12 text-center"
+            >
+              <span className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-xl border border-rose-500/35 bg-rose-500/10 text-rose-400">
+                <WifiOff className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <h3 className="mt-4 text-base font-bold text-white">
+                {t.screener.unavailableTitle}
+              </h3>
+              <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-400">
+                {t.screener.unavailableBody}
+              </p>
+              <button
+                type="button"
+                onClick={() => setRetryCounter((n) => n + 1)}
+                className="mt-5 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-emerald-400"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`}
+                  aria-hidden="true"
+                />
+                <span>{t.screener.retryLive}</span>
+              </button>
+            </div>
+          ) : data === null ? (
+            <div
+              aria-busy="true"
+              data-testid="screener-loading-state"
+              className="rounded-2xl border border-slate-800 bg-[#0c1424] p-5"
+            >
+              <div className="mb-4 flex items-center gap-2 text-xs text-slate-400">
+                <RefreshCw
+                  className="h-3.5 w-3.5 animate-spin text-sky-400"
+                  aria-hidden="true"
+                />
+                <span>{t.screener.loadingBody}</span>
+              </div>
+              <div className="space-y-3">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-4 gap-3 rounded-xl border border-slate-800/70 bg-slate-950/60 p-3.5 sm:grid-cols-6"
+                  >
+                    <div className="col-span-2 h-4 animate-pulse rounded bg-slate-800" />
+                    <div className="h-4 animate-pulse rounded bg-slate-800/80" />
+                    <div className="h-4 animate-pulse rounded bg-slate-800/80" />
+                    <div className="hidden h-4 animate-pulse rounded bg-slate-800/70 sm:block" />
+                    <div className="hidden h-4 animate-pulse rounded bg-slate-800/70 sm:block" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : data.items.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-700 bg-[#0c1424] px-6 py-12 text-center">
               <h3 className="text-base font-bold text-white">
                 {t.screener.noResultsTitle}
@@ -386,7 +427,7 @@ export function StockScreener() {
               </button>
             </div>
           ) : (
-            <>
+            <div className={isFetching ? "opacity-65 transition-opacity" : "transition-opacity"}>
               <ScreenerTable
                 items={data.items}
                 sortBy={filters.sortBy}
@@ -394,17 +435,17 @@ export function StockScreener() {
                 onSort={handleSort}
               />
               <ScreenerMobileCards items={data.items} />
-            </>
+            </div>
           )}
 
           {/* Pagination Footer */}
-          {data.total > 0 && (
+          {data !== null && data.total > 0 && (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800/90 bg-[#0c1424]/80 px-4 py-3 text-xs">
               <span className="font-mono text-slate-400">{pageIndicatorText}</span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  disabled={data.page <= 1}
+                  disabled={data.page <= 1 || isFetching}
                   onClick={() => updateFilters({ page: Math.max(1, data.page - 1) })}
                   className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-semibold text-slate-200 transition-colors hover:border-emerald-500/40 disabled:cursor-not-allowed disabled:opacity-40"
                 >
@@ -413,7 +454,7 @@ export function StockScreener() {
                 </button>
                 <button
                   type="button"
-                  disabled={data.page >= data.total_pages}
+                  disabled={data.page >= data.total_pages || isFetching}
                   onClick={() =>
                     updateFilters({
                       page: Math.min(data.total_pages, data.page + 1),

@@ -2,17 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarDays, Search } from "lucide-react";
+import { CalendarDays, RefreshCw, Search, WifiOff } from "lucide-react";
 
 import { RiskTierBadge } from "@/components/screener/RiskTierBadge";
 import { arthalaApi, type DividendCalendarItem } from "@/lib/api";
 import { formatDate, formatIdr, formatPercent } from "@/lib/format";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
-import {
-  buildOfflineDividendCalendar,
-  daysUntilDate,
-  filterDividendCalendar,
-} from "@/lib/watchlist/calendar";
+import { daysUntilDate, filterDividendCalendar } from "@/lib/watchlist/calendar";
 
 interface DividendCalendarPanelProps {
   watchedTickers: ReadonlySet<string>;
@@ -23,34 +19,30 @@ export function DividendCalendarPanel({ watchedTickers }: DividendCalendarPanelP
   const [upcomingOnly, setUpcomingOnly] = useState(true);
   const [watchlistOnly, setWatchlistOnly] = useState(false);
   const [tickerFilter, setTickerFilter] = useState("");
+  const [retryCounter, setRetryCounter] = useState(0);
 
-  const [calendarState, setCalendarState] = useState<{
-    items: DividendCalendarItem[];
-    source: "live" | "demo";
-  }>(() => ({
-    items: buildOfflineDividendCalendar(),
-    source: "demo",
-  }));
+  const [items, setItems] = useState<DividendCalendarItem[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
 
   useEffect(() => {
     const controller = new AbortController();
     let cancelled = false;
 
     async function loadCalendar() {
+      setStatus("loading");
       try {
         const res = await arthalaApi.getDividendCalendar(
           { page: 1, page_size: 100 },
           { signal: controller.signal },
         );
         if (!cancelled) {
-          setCalendarState({ items: res.items, source: "live" });
+          setItems(res.items);
+          setStatus("ready");
         }
       } catch {
         if (controller.signal.aborted || cancelled) return;
-        setCalendarState({
-          items: buildOfflineDividendCalendar(),
-          source: "demo",
-        });
+        setItems([]);
+        setStatus("error");
       }
     }
 
@@ -59,17 +51,17 @@ export function DividendCalendarPanel({ watchedTickers }: DividendCalendarPanelP
       cancelled = true;
       controller.abort();
     };
-  }, []);
+  }, [retryCounter]);
 
   const visibleItems = useMemo(
     () =>
-      filterDividendCalendar(calendarState.items, {
+      filterDividendCalendar(items, {
         upcomingOnly,
         watchlistOnly,
         watchedTickers,
         tickerQuery: tickerFilter,
       }),
-    [calendarState.items, upcomingOnly, watchlistOnly, watchedTickers, tickerFilter],
+    [items, upcomingOnly, watchlistOnly, watchedTickers, tickerFilter],
   );
 
   function renderCountdown(cumDate: string) {
@@ -118,15 +110,20 @@ export function DividendCalendarPanel({ watchedTickers }: DividendCalendarPanelP
                 {t.watchlistPage.calendar.title}
               </h2>
               <span
+                data-testid="calendar-source-badge"
                 className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                  calendarState.source === "live"
+                  status === "ready"
                     ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-300"
-                    : "border-amber-500/35 bg-amber-500/12 text-amber-300"
+                    : status === "loading"
+                      ? "border-sky-500/35 bg-sky-500/12 text-sky-300"
+                      : "border-rose-500/35 bg-rose-500/12 text-rose-300"
                 }`}
               >
-                {calendarState.source === "live"
+                {status === "ready"
                   ? t.screener.liveSourceBadge
-                  : t.screener.demoSourceBadge}
+                  : status === "loading"
+                    ? t.common.loading
+                    : t.screener.unavailableBadge}
               </span>
             </div>
             <p className="mt-0.5 text-xs text-slate-400">
@@ -194,7 +191,56 @@ export function DividendCalendarPanel({ watchedTickers }: DividendCalendarPanelP
         </div>
       </div>
 
-      {visibleItems.length === 0 ? (
+      {status === "error" ? (
+        <div
+          role="alert"
+          data-testid="calendar-error-state"
+          className="mt-5 rounded-xl border border-rose-500/30 bg-slate-950/60 px-5 py-10 text-center"
+        >
+          <span className="mx-auto inline-flex h-10 w-10 items-center justify-center rounded-xl border border-rose-500/35 bg-rose-500/10 text-rose-400">
+            <WifiOff className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <p className="mt-3 text-sm font-bold text-white">
+            {t.watchlistPage.calendar.unavailableTitle}
+          </p>
+          <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-400">
+            {t.watchlistPage.calendar.unavailableBody}
+          </p>
+          <button
+            type="button"
+            onClick={() => setRetryCounter((n) => n + 1)}
+            className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-emerald-400"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t.screener.retryLive}</span>
+          </button>
+        </div>
+      ) : status === "loading" ? (
+        <div
+          aria-busy="true"
+          data-testid="calendar-loading-state"
+          className="mt-5 space-y-2.5"
+        >
+          <div className="flex items-center gap-2 text-xs text-slate-400">
+            <RefreshCw
+              className="h-3.5 w-3.5 animate-spin text-sky-400"
+              aria-hidden="true"
+            />
+            <span>{t.watchlistPage.calendar.loadingBody}</span>
+          </div>
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="grid grid-cols-4 gap-3 rounded-xl border border-slate-800/70 bg-slate-950/60 p-3.5"
+            >
+              <div className="h-4 animate-pulse rounded bg-slate-800" />
+              <div className="h-4 animate-pulse rounded bg-slate-800/80" />
+              <div className="h-4 animate-pulse rounded bg-slate-800/80" />
+              <div className="h-4 animate-pulse rounded bg-slate-800/70" />
+            </div>
+          ))}
+        </div>
+      ) : visibleItems.length === 0 ? (
         <div className="mt-5 rounded-xl border border-dashed border-slate-800 bg-slate-950/50 px-5 py-8 text-center">
           <p className="text-sm font-bold text-white">{t.watchlistPage.calendar.emptyTitle}</p>
           <p className="mt-1 text-xs text-slate-400">{t.watchlistPage.calendar.emptyBody}</p>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, LogOut, UserCheck } from "lucide-react";
+import { AlertTriangle, LogOut, RefreshCw, UserCheck, WifiOff } from "lucide-react";
 
 import { DividendCalendarPanel } from "@/components/watchlist/DividendCalendarPanel";
 import { ProUpgradeCard } from "@/components/watchlist/ProUpgradeCard";
@@ -38,6 +38,10 @@ export function WatchlistWorkspace() {
   const localItems = useLocalWatchlist();
 
   const [liveData, setLiveData] = useState<WatchlistResponse | null>(null);
+  const [watchlistStatus, setWatchlistStatus] = useState<"idle" | "loading" | "ready" | "error">(
+    "idle",
+  );
+  const [watchlistRetryNonce, setWatchlistRetryNonce] = useState(0);
   const [liveScreenerItems, setLiveScreenerItems] = useState<ScreenerItem[]>([]);
   const [limitWarning, setLimitWarning] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -62,7 +66,7 @@ export function WatchlistWorkspace() {
           setLiveScreenerItems(res.items);
         }
       } catch {
-        // Offline / preview fallback: keep demo snapshot values on local watchlist rows.
+        // Screener enrichment is best-effort for quick-add chips and legacy local sessions.
       }
     }
 
@@ -84,6 +88,7 @@ export function WatchlistWorkspace() {
     let cancelled = false;
 
     async function loadLiveWatchlist() {
+      setWatchlistStatus("loading");
       setBusy(true);
       setSyncError(null);
       try {
@@ -92,14 +97,16 @@ export function WatchlistWorkspace() {
         });
         if (!cancelled) {
           setLiveData(res);
+          setWatchlistStatus("ready");
         }
       } catch (err) {
         if (controller.signal.aborted || cancelled) return;
         setLiveData(null);
+        setWatchlistStatus("error");
         if (err instanceof ArthalaApiError && err.status === 401) {
           setSyncError(t.watchlistPage.auth.sessionExpiredNotice);
         } else {
-          setSyncError(err instanceof Error ? err.message : "Failed to load watchlist");
+          setSyncError(t.watchlistPage.manager.unavailableBody);
         }
       } finally {
         if (!cancelled) {
@@ -113,7 +120,13 @@ export function WatchlistWorkspace() {
       cancelled = true;
       controller.abort();
     };
-  }, [sessionMode, sessionToken, t.watchlistPage.auth.sessionExpiredNotice]);
+  }, [
+    sessionMode,
+    sessionToken,
+    watchlistRetryNonce,
+    t.watchlistPage.auth.sessionExpiredNotice,
+    t.watchlistPage.manager.unavailableBody,
+  ]);
 
   const handleRefreshTelegramStatus = useCallback(async () => {
     if (sessionMode !== "jwt" || !sessionToken) {
@@ -123,14 +136,20 @@ export function WatchlistWorkspace() {
     try {
       const res = await arthalaApi.getWatchlist(sessionToken);
       setLiveData(res);
+      setWatchlistStatus("ready");
     } catch (err) {
       if (err instanceof ArthalaApiError && err.status === 401) {
         setSyncError(t.watchlistPage.auth.sessionExpiredNotice);
       } else {
-        setSyncError(err instanceof Error ? err.message : "Failed to load watchlist");
+        setSyncError(t.watchlistPage.manager.unavailableBody);
       }
     }
-  }, [sessionMode, sessionToken, t.watchlistPage.auth.sessionExpiredNotice]);
+  }, [
+    sessionMode,
+    sessionToken,
+    t.watchlistPage.auth.sessionExpiredNotice,
+    t.watchlistPage.manager.unavailableBody,
+  ]);
 
   const liveScreenerMap = useMemo(() => {
     const map = new Map<string, ScreenerItem>();
@@ -140,10 +159,19 @@ export function WatchlistWorkspace() {
     return map;
   }, [liveScreenerItems]);
 
-  const hydratedLocalItems = useMemo(
-    () => hydrateWatchlistItemsWithScreener(localItems, liveScreenerItems),
-    [localItems, liveScreenerItems],
-  );
+  const hydratedLocalItems = useMemo(() => {
+    // Strip any unverified/stale market figures from legacy local storage until live screener hydrates them.
+    const sanitized = localItems.map((item) => ({
+      ...item,
+      as_of_date: null,
+      close_price: null,
+      daily_change_pct: null,
+      dividend_yield_pct: null,
+      distress_prob: null,
+      risk_tier: null,
+    }));
+    return hydrateWatchlistItemsWithScreener(sanitized, liveScreenerItems);
+  }, [localItems, liveScreenerItems]);
 
   const quickAddTickers = useMemo(
     () =>
@@ -153,8 +181,12 @@ export function WatchlistWorkspace() {
     [liveScreenerItems],
   );
 
-  const isLiveMode = session?.mode === "jwt" && liveData !== null;
-  const activeItems: WatchlistItem[] = isLiveMode ? liveData.items : hydratedLocalItems;
+  const isJwtSession = session?.mode === "jwt" && Boolean(session.accessToken);
+  const isLiveMode = isJwtSession && liveData !== null;
+  const activeItems = useMemo<WatchlistItem[]>(
+    () => (isJwtSession ? (liveData?.items ?? []) : hydratedLocalItems),
+    [isJwtSession, liveData, hydratedLocalItems],
+  );
   const activePlanTier: PlanTier = isLiveMode
     ? liveData.plan_tier
     : (session?.planTier ?? "FREE");
@@ -184,6 +216,7 @@ export function WatchlistWorkspace() {
     setLimitWarning(false);
     setSyncError(null);
     setLiveData(null);
+    setWatchlistStatus("loading");
     setWebSession(nextSession);
   }
 
@@ -191,6 +224,7 @@ export function WatchlistWorkspace() {
     setLimitWarning(false);
     setSyncError(null);
     setLiveData(null);
+    setWatchlistStatus("idle");
     setWebSession(null);
   }
 
@@ -200,7 +234,8 @@ export function WatchlistWorkspace() {
     setLimitWarning(false);
     setSyncError(null);
 
-    if (session?.mode === "jwt" && session.accessToken && liveData) {
+    if (isJwtSession && session?.accessToken) {
+      if (!liveData) return;
       setBusy(true);
       try {
         const added = await arthalaApi.upsertWatchlistItem(
@@ -254,7 +289,8 @@ export function WatchlistWorkspace() {
   ) {
     const updated: WatchlistItem = { ...item, [key]: !item[key] };
 
-    if (session?.mode === "jwt" && session.accessToken && liveData) {
+    if (isJwtSession && session?.accessToken) {
+      if (!liveData) return;
       setBusy(true);
       try {
         const saved = await arthalaApi.upsertWatchlistItem(
@@ -291,7 +327,8 @@ export function WatchlistWorkspace() {
   async function handleRemoveTicker(ticker: string) {
     setLimitWarning(false);
 
-    if (session?.mode === "jwt" && session.accessToken && liveData) {
+    if (isJwtSession && session?.accessToken) {
+      if (!liveData) return;
       setBusy(true);
       try {
         await arthalaApi.deleteWatchlistItem(ticker, session.accessToken);
@@ -345,7 +382,7 @@ export function WatchlistWorkspace() {
               </p>
               <p className="text-[11px] text-slate-400">
                 {effectiveSession.email} •{" "}
-                {isLiveMode
+                {isJwtSession
                   ? t.watchlistPage.auth.modeLive
                   : t.watchlistPage.auth.modeLocal}
               </p>
@@ -387,7 +424,7 @@ export function WatchlistWorkspace() {
         </div>
       )}
 
-      {syncError && (
+      {syncError && isLiveMode && (
         <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
           {syncError}
         </div>
@@ -399,17 +436,78 @@ export function WatchlistWorkspace() {
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-7">
-            <WatchlistManager
-              items={activeItems}
-              planTier={activePlanTier}
-              watchlistLimit={activeLimit}
-              limitWarning={limitWarning}
-              busy={busy}
-              quickAddSuggestions={quickAddTickers}
-              onAddTicker={handleAddTicker}
-              onToggleAlert={handleToggleAlert}
-              onRemoveTicker={handleRemoveTicker}
-            />
+            {isJwtSession && liveData === null && watchlistStatus === "error" ? (
+              <section
+                role="alert"
+                data-testid="watchlist-error-state"
+                className="rounded-2xl border border-rose-500/30 bg-[#0c1424] px-6 py-12 text-center"
+              >
+                <span className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-xl border border-rose-500/35 bg-rose-500/10 text-rose-400">
+                  <WifiOff className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <h2 className="mt-4 text-base font-bold text-white">
+                  {t.watchlistPage.manager.unavailableTitle}
+                </h2>
+                <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-slate-400">
+                  {syncError ?? t.watchlistPage.manager.unavailableBody}
+                </p>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setWatchlistRetryNonce((n) => n + 1)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-emerald-400"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{t.screener.retryLive}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-200 transition-colors hover:border-slate-500"
+                  >
+                    <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{t.watchlistPage.auth.signOutButton}</span>
+                  </button>
+                </div>
+              </section>
+            ) : isJwtSession && liveData === null ? (
+              <section
+                aria-busy="true"
+                data-testid="watchlist-loading-state"
+                className="rounded-2xl border border-slate-800 bg-[#0c1424] p-5 sm:p-6"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-sky-300">
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  <span>{t.watchlistPage.manager.loadingTitle}</span>
+                </div>
+                <div className="mt-4 space-y-3">
+                  {Array.from({ length: 3 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-4"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="h-5 w-28 animate-pulse rounded bg-slate-800" />
+                        <div className="h-5 w-20 animate-pulse rounded bg-slate-800/80" />
+                      </div>
+                      <div className="mt-3 h-3.5 w-48 animate-pulse rounded bg-slate-800/70" />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <WatchlistManager
+                items={activeItems}
+                planTier={activePlanTier}
+                watchlistLimit={activeLimit}
+                limitWarning={limitWarning}
+                busy={busy}
+                quickAddSuggestions={quickAddTickers}
+                onAddTicker={handleAddTicker}
+                onToggleAlert={handleToggleAlert}
+                onRemoveTicker={handleRemoveTicker}
+              />
+            )}
           </div>
           <div className="min-w-0 lg:col-span-5">
             <TelegramConnectCard

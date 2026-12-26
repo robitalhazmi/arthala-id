@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildOfflineTickerDetail } from "@/lib/ticker/demoDetail";
+import type { OhlcvPoint, QuarterlyFinancialItem } from "@/lib/api/types";
 import {
   classifyAccrualsRatio,
   classifyAltmanZ,
@@ -10,6 +10,24 @@ import {
   formatQuarterLabel,
   sortFinancialsChronological,
 } from "@/lib/ticker/forensic";
+
+function makeOhlcvSeries(days: number): OhlcvPoint[] {
+  const out: OhlcvPoint[] = [];
+  const start = new Date("2026-01-02T00:00:00Z");
+  for (let i = 0; i < days; i += 1) {
+    const dt = new Date(start.getTime() + i * 86_400_000);
+    out.push({
+      trade_date: dt.toISOString().slice(0, 10),
+      open: 5900,
+      high: 6000,
+      low: 5850,
+      close: 5950,
+      volume: 50_000_000,
+      daily_change_pct: 0.42,
+    });
+  }
+  return out;
+}
 
 describe("forensic indicator classifiers", () => {
   it("classifies Altman Z-Score with IDX banking sector awareness", () => {
@@ -62,36 +80,56 @@ describe("forensic indicator classifiers", () => {
   });
 });
 
-describe("ticker deep-dive offline preview & series helpers", () => {
-  it("builds deterministic BBCA (safe bank) and WSKT (high-risk FCA) payloads with EN/ID SHAP", () => {
-    const bbca = buildOfflineTickerDetail("bbca.jk", 180);
-    expect(bbca.profile.ticker).toBe("BBCA");
-    expect(bbca.profile.is_banking_sector).toBe(true);
-    expect(bbca.latest?.risk_tier).toBe("SAFE");
-    expect(bbca.price_series).toHaveLength(180);
-    expect(bbca.quarterly_financials).toHaveLength(8);
-    expect(bbca.shap_top3_en).toHaveLength(3);
-    expect(bbca.shap_top3_id).toHaveLength(3);
-    expect(bbca.dividends.length).toBeGreaterThan(0);
-
-    const wskt = buildOfflineTickerDetail("WSKT", 180);
-    expect(wskt.profile.ticker).toBe("WSKT");
-    expect(wskt.profile.special_notations).toEqual(["E", "L", "X"]);
-    expect(wskt.latest?.risk_tier).toBe("HIGH_RISK");
-    expect(wskt.shap_top3_en[0]?.direction).toBe("increases_risk");
-    expect(wskt.shap_top3_id[0]?.reason).toContain("Altman Z-Score");
-    expect(wskt.dividends).toHaveLength(0);
-  });
-
+describe("ticker deep-dive OHLCV & quarterly series helpers", () => {
   it("slices OHLCV series by timeframe and sorts quarterly financials chronologically", () => {
-    const detail = buildOfflineTickerDetail("BBCA", 200);
-    expect(filterOhlcvByRange(detail.price_series, "1M")).toHaveLength(22);
-    expect(filterOhlcvByRange(detail.price_series, "3M")).toHaveLength(66);
-    expect(filterOhlcvByRange(detail.price_series, "6M")).toHaveLength(132);
-    expect(filterOhlcvByRange(detail.price_series, "1Y")).toHaveLength(200);
+    const series = makeOhlcvSeries(200);
+    expect(filterOhlcvByRange(series, "1M")).toHaveLength(22);
+    expect(filterOhlcvByRange(series, "3M")).toHaveLength(66);
+    expect(filterOhlcvByRange(series, "6M")).toHaveLength(132);
+    expect(filterOhlcvByRange(series, "1Y")).toHaveLength(200);
 
-    const reversed = [...detail.quarterly_financials].reverse();
-    const sorted = sortFinancialsChronological(reversed);
+    const quarters: QuarterlyFinancialItem[] = [
+      {
+        fiscal_year: 2026,
+        fiscal_quarter: 3,
+        revenue_idr: 30_000,
+        net_income_idr: 14_000,
+        operating_cf_idr: 15_000,
+        total_assets_idr: 1_500_000,
+        total_liabilities_idr: 1_200_000,
+        total_equity_idr: 300_000,
+        short_term_debt_idr: 10_000,
+        eps: 120,
+        filing_date: "2026-10-30",
+      },
+      {
+        fiscal_year: 2024,
+        fiscal_quarter: 4,
+        revenue_idr: 26_000,
+        net_income_idr: 12_000,
+        operating_cf_idr: 13_000,
+        total_assets_idr: 1_350_000,
+        total_liabilities_idr: 1_100_000,
+        total_equity_idr: 250_000,
+        short_term_debt_idr: 9_000,
+        eps: 105,
+        filing_date: "2025-02-28",
+      },
+      {
+        fiscal_year: 2025,
+        fiscal_quarter: 2,
+        revenue_idr: 28_000,
+        net_income_idr: 13_000,
+        operating_cf_idr: 14_000,
+        total_assets_idr: 1_420_000,
+        total_liabilities_idr: 1_150_000,
+        total_equity_idr: 270_000,
+        short_term_debt_idr: 9_500,
+        eps: 112,
+        filing_date: "2025-07-31",
+      },
+    ];
+    const sorted = sortFinancialsChronological(quarters);
     expect(formatQuarterLabel(sorted[0]!)).toBe("Q4 '24");
     expect(formatQuarterLabel(sorted.at(-1)!)).toBe("Q3 '26");
   });
