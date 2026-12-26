@@ -25,7 +25,7 @@ commonEnv:
   R2_BUCKET: arthala-lakehouse
   R2_REGION: us-east-005
   MLFLOW_MODEL_NAME: arthala-distress-lgbm
-  API_CORS_ORIGINS: https://arthala-id.robitalhazmi.workers.dev
+  API_CORS_ORIGINS: https://arthala.robitalhazmi.com,https://arthala-id.robitalhazmi.workers.dev
   NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: ArthalaIDBot
   TELEGRAM_LINK_TOKEN_TTL_SECONDS: "900"
   KAFKA_SECURITY_PROTOCOL: SSL

@@ -18,10 +18,10 @@
 
 | Surface | Live URL | Runtime & Footprint |
 |---|---|---|
-| **Bilingual Web App (`EN \| ID`)** | https://arthala-id.robitalhazmi.workers.dev | Next.js + `vinext` on **Cloudflare Workers Free** (`0 MiB` VPS RAM) |
-| **Live System Health & MLOps Status** | https://arthala-id.robitalhazmi.workers.dev/status | Real-time ETL freshness, Pandera Quarantine, Kafka replay, MLflow & drift |
-| **FastAPI REST API & OpenAPI Docs** | https://arthala-api.34.128.118.155.sslip.io/docs | Coolify VPS (`arthala-api`, Traefik HTTPS, live `arthala-distress-lgbm-v1`) |
-| **Live Health & Status JSON** | [`/health`](https://arthala-api.34.128.118.155.sslip.io/health) · [`/v1/status`](https://arthala-api.34.128.118.155.sslip.io/v1/status) · [`/v1/screener`](https://arthala-api.34.128.118.155.sslip.io/v1/screener) | Neon Serverless Postgres + Backblaze B2 S3 bundle (`s3_bundle`) |
+| **Bilingual Web App (`EN \| ID`)** | https://arthala.robitalhazmi.com | Next.js + `vinext` on **Cloudflare Workers Free** (`0 MiB` VPS RAM) |
+| **Live System Health & MLOps Status** | https://arthala.robitalhazmi.com/status | Real-time ETL freshness, Pandera Quarantine, Kafka replay, MLflow & drift |
+| **FastAPI REST API & OpenAPI Docs** | https://arthala-api.robitalhazmi.com/docs | Coolify VPS (`arthala-api`, Traefik HTTPS, live `arthala-distress-lgbm-v2`) |
+| **Live Health & Status JSON** | [`/health`](https://arthala-api.robitalhazmi.com/health) · [`/v1/status`](https://arthala-api.robitalhazmi.com/v1/status) · [`/v1/screener`](https://arthala-api.robitalhazmi.com/v1/screener) | Neon Serverless Postgres + Backblaze B2 S3 bundle (`s3_bundle`) |
 | **Real-Time Telegram Alert Bot** | https://t.me/ArthalaIDBot | Coolify VPS (`arthala-worker`, async `aiokafka` + `python-telegram-bot`) |
 | **One-Click 24/7 Kafka Replay Demo** | [`replay_demo.yml`](https://github.com/robitalhazmi/arthala-id/actions/workflows/replay_demo.yml) | Streams historical IDX ticks & disclosures into Aiven Kafka on demand |
 
@@ -164,8 +164,8 @@ flowchart LR
 
 Use this timed walkthrough during technical reviews or interviews (full verification runbook in [`docs/Walkthrough.md`](docs/Walkthrough.md)):
 
-1. **The Systems Constraint (30s):** Open https://arthala-id.robitalhazmi.workers.dev and explain how **Arthala ID** runs a full Indonesian stock lakehouse, LightGBM+SHAP API, Kafka alert worker, and Grafana Cloud observability stack at **$0/month cloud burn** inside **`272.4 MiB` measured Coolify VPS RAM** (`800 MiB` hard cap).
-2. **Medallion Lakehouse & Data Quality (45s):** Open [`/status`](https://arthala-id.robitalhazmi.workers.dev/status) (toggle `EN | ID`) and the latest green [`etl-daily`](https://github.com/robitalhazmi/arthala-id/actions/workflows/etl_daily.yml) run. Highlight **Pandera schema contracts + S3 Quarantine/DLQ** (malformed rows are never silently dropped), **103 `dbt-duckdb` Write-Audit-Publish tests**, and idempotent Neon sync watermarks.
+1. **The Systems Constraint (30s):** Open https://arthala.robitalhazmi.com and explain how **Arthala ID** runs a full Indonesian stock lakehouse, LightGBM+SHAP API, Kafka alert worker, and Grafana Cloud observability stack at **$0/month cloud burn** inside **`272.4 MiB` measured Coolify VPS RAM** (`800 MiB` hard cap).
+2. **Medallion Lakehouse & Data Quality (45s):** Open [`/status`](https://arthala.robitalhazmi.com/status) (toggle `EN | ID`) and the latest green [`etl-daily`](https://github.com/robitalhazmi/arthala-id/actions/workflows/etl_daily.yml) run. Highlight **Pandera schema contracts + S3 Quarantine/DLQ** (malformed rows are never silently dropped), **103 `dbt-duckdb` Write-Audit-Publish tests**, and idempotent Neon sync watermarks.
 3. **Production MLOps & Explainability (45s):** Open `/ticker/BBCA` (Safe, banking-adjusted) and `/ticker/WSKT` (High Risk, IDX Notasi Khusus `E, L, X`). Show **TradingView Lightweight Charts**, Altman Z / Beneish M cards, and **bilingual Top-3 SHAP explanations**, backed by [`ml-retrain`](https://github.com/robitalhazmi/arthala-id/actions/workflows/ml_retrain.yml) (time-series CV, MLflow `@staging → @production` PR-AUC gate, and Evidently AI drift monitoring).
 4. **24/7 Real-Time Kafka Streaming & SRE Observability (45s):** Trigger [`replay_demo.yml`](https://github.com/robitalhazmi/arthala-id/actions/workflows/replay_demo.yml) on GitHub Actions to stream historical IDX ticks & demo anomalies into Aiven Kafka → `arthala-worker` → [`@ArthalaIDBot`](https://t.me/ArthalaIDBot), then open the 1-page **Grafana Cloud SRE Dashboard** ([`arthala-sre-dashboard.json`](infra/coolify/grafana/arthala-sre-dashboard.json)) showing FastAPI p95 latency, Kafka consumer lag, and container RAM vs caps.
 5. **Enterprise Portability Bridge (15s):** Point to [`infra/terraform/`](infra/terraform), [`infra/k8s/`](infra/k8s), and [`pipelines/airflow/`](pipelines/airflow) — demonstrating how the exact same containers and CLI pipelines scale horizontally onto Kubernetes (HPA/PDB/ResourceQuota) and Apache Airflow without code changes.
