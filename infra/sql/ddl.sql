@@ -63,11 +63,15 @@ CREATE TABLE IF NOT EXISTS fct_quarterly_financials (
     total_assets_idr      NUMERIC(20, 2),
     total_liabilities_idr NUMERIC(20, 2),
     total_equity_idr      NUMERIC(20, 2),
-    short_term_debt_idr   NUMERIC(20, 2),
-    eps                   NUMERIC(14, 4),
-    filing_date           DATE,
+    short_term_debt_idr      NUMERIC(20, 2),
+    cash_and_equivalents_idr NUMERIC(20, 2),
+    eps                      NUMERIC(14, 4),
+    filing_date              DATE,
     PRIMARY KEY (ticker, fiscal_year, fiscal_quarter)
 );
+
+-- Additive idempotent column migration for existing databases deployed before cash-adjusted debt pressure.
+ALTER TABLE fct_quarterly_financials ADD COLUMN IF NOT EXISTS cash_and_equivalents_idr NUMERIC(20, 2);
 
 -- 4. Dividend & Corporate Action Calendar
 CREATE TABLE IF NOT EXISTS fct_dividend_calendar (

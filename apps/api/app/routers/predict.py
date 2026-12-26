@@ -73,6 +73,11 @@ def _derive_features_from_db(
             if latest_fin.get("short_term_debt_idr") is not None
             else None
         )
+        cash = (
+            float(latest_fin["cash_and_equivalents_idr"])
+            if latest_fin.get("cash_and_equivalents_idr") is not None
+            else None
+        )
         fq = max(1, int(latest_fin.get("fiscal_quarter") or 4))
         ann = 4.0 / float(fq)
 
@@ -85,7 +90,9 @@ def _derive_features_from_db(
                 raw_accruals = ((ni - ocf) * ann) / assets
                 features["accruals_ratio"] = round(max(-10.0, min(10.0, raw_accruals)), 6)
         if st_debt is not None and ocf is not None:
-            denom = max(ocf * ann, 1.0)
+            # Mirror dbt Gold `feat_distress_anomaly.sql` exactly:
+            # short_term_debt_idr / greatest(cash_and_equivalents_idr + operating_cf_idr, 1.0)
+            denom = max((cash if cash is not None else 0.0) + ocf, 1.0)
             raw_pressure = st_debt / denom
             features["short_term_debt_pressure"] = round(max(0.0, min(100.0, raw_pressure)), 4)
 
