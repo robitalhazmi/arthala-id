@@ -110,6 +110,8 @@ jobs:
       MLFLOW_S3_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
       MLFLOW_EXPERIMENT_NAME: arthala-distress-v1
       MLFLOW_MODEL_NAME: arthala-distress-lgbm
+      MLFLOW_DIVIDEND_EXPERIMENT_NAME: arthala-dividend-v15
+      MLFLOW_DIVIDEND_MODEL_NAME: arthala-dividend-lgbm
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       ML_SOURCE: ${{ inputs.source || 'auto' }}
@@ -243,6 +245,30 @@ jobs:
             --write-predictions-s3 \
             --allow-missing-model
 
+      - name: "Stage 6 — v1.5 Dividend Sustainability Retraining, Promotion Gate & Neon Scoring"
+        run: |
+          flags=(
+            --action all
+            --env prod
+            --source "${ML_SOURCE}"
+            --n-estimators "${ML_N_ESTIMATORS}"
+            --min-improvement "${ML_MIN_IMPROVEMENT}"
+            --upload-bundle-s3
+            --publish-bundle-s3
+            --write-predictions-s3
+            --allow-missing-model
+          )
+          if [ "${ML_ALLOW_TIE_BRIER}" = "true" ]; then
+            flags+=(--allow-tie-brier)
+          fi
+          if [ "${ML_DRY_RUN_PROMOTE}" = "true" ]; then
+            flags+=(--dry-run)
+          fi
+          if [ "${ML_FORCE_PROMOTE}" = "true" ]; then
+            flags+=(--force)
+          fi
+          uv run python -m pipelines.ml.dividend_safety "${flags[@]}"
+
       - name: Publish MLOps retraining & registry summary
         if: always()
         run: |
@@ -294,7 +320,7 @@ jobs:
                       COALESCE(watermark_value, '-'),
                       COALESCE(TO_CHAR(finished_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI:SS WIB'), 'running')
                   FROM pipeline_runs
-                  WHERE pipeline_name IN ('ml_drift_monitor', 'ml_batch_score')
+                  WHERE pipeline_name IN ('ml_drift_monitor', 'ml_batch_score', 'ml_dividend_safety_score')
                   ORDER BY pipeline_name, started_at DESC;
               """
               with psycopg.connect(pg_url, prepare_threshold=None) as conn, conn.cursor() as cur:

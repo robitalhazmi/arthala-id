@@ -12,6 +12,7 @@ from apps.api.app.core.db import ApiRepositoryProtocol
 from apps.api.app.schemas.api import (
     DividendCalendarItem,
     DividendCalendarResponse,
+    DividendSafetyTier,
     RiskTier,
 )
 
@@ -34,6 +35,17 @@ def _opt_risk_tier(val: Any) -> RiskTier | None:
         return "WATCH"
     if raw == "HIGH_RISK":
         return "HIGH_RISK"
+    return None
+
+
+def _opt_dividend_safety_tier(val: Any) -> DividendSafetyTier | None:
+    raw = str(val).strip().upper() if val is not None else ""
+    if raw == "SAFE":
+        return "SAFE"
+    if raw == "WATCH":
+        return "WATCH"
+    if raw == "AT_RISK":
+        return "AT_RISK"
     return None
 
 
@@ -72,11 +84,8 @@ async def get_dividend_calendar(
             recording_date=r.get("recording_date"),
             payment_date=r.get("payment_date"),
             payout_ratio_pct=_opt_float(r.get("payout_ratio_pct")),
-            dividend_safety_tier=(
-                str(r["dividend_safety_tier"])
-                if r.get("dividend_safety_tier") is not None
-                else None
-            ),
+            dividend_safety_tier=_opt_dividend_safety_tier(r.get("dividend_safety_tier")),
+            dividend_cut_prob=_opt_float(r.get("dividend_cut_prob")),
             close_price=_opt_float(r.get("close_price")),
             dividend_yield_pct=_opt_float(r.get("dividend_yield_pct")),
             risk_tier=_opt_risk_tier(r.get("risk_tier")),

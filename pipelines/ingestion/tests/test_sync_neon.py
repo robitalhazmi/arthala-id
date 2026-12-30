@@ -502,9 +502,10 @@ def test_postgres_neon_batch_writer_pgbouncer_safe_and_cli_main(
     ]
     assert pg_writer.upsert_dividend_calendar(div_sample) == 1
     assert pg_writer.upsert_dividend_calendar([]) == 0
-    assert len(executed_batches) == 2
-    assert "DELETE FROM fct_dividend_calendar" in executed_batches[0][0]
-    assert "INSERT INTO fct_dividend_calendar" in executed_batches[1][0]
+    assert len(executed_batches) == 3
+    assert "ALTER TABLE fct_dividend_calendar" in executed_batches[0][0]
+    assert "DELETE FROM fct_dividend_calendar" in executed_batches[1][0]
+    assert "INSERT INTO fct_dividend_calendar" in executed_batches[2][0]
 
     # Verify upsert_quarterly_financials ensures additive cash_and_equivalents_idr column
     executed_batches.clear()

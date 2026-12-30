@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-AlertType = Literal["TICK_ANOMALY", "DISCLOSURE_ALERT"]
+AlertType = Literal["TICK_ANOMALY", "DISCLOSURE_ALERT", "DIVIDEND_ALERT"]
 AlertSeverity = Literal["CRITICAL", "HIGH", "MEDIUM"]
+DividendSafetyTier = Literal["SAFE", "WATCH", "AT_RISK"]
 DispatchAction = Literal["SEND_REALTIME", "DEFER_EOD_FREE", "SKIP_PREFERENCE", "SKIP_DUPLICATE"]
 
 URGENT_DISCLOSURE_KEYWORDS: tuple[str, ...] = (
@@ -84,6 +85,22 @@ class SubscriptionUpdatedPayload(BaseModel):
     pro_expires_at: datetime | None = None
     external_tx_id: str | None = None
     telegram_chat_id: int | None = None
+
+
+class DividendSafetyAlertPayload(BaseModel):
+    """v1.5 dividend sustainability risk payload for ``@ArthalaIDBot`` dividend alerts."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    ticker: str
+    dividend_safety_tier: DividendSafetyTier
+    dividend_cut_prob: float = Field(ge=0.0, le=1.0)
+    dividend_per_share: float | None = None
+    payout_ratio_pct: float | None = None
+    cum_date: str | None = None
+    top_reason_en: str | None = None
+    top_reason_id: str | None = None
+    event_timestamp: str = Field(default_factory=lambda: datetime.now(tz=UTC).isoformat())
 
 
 class WatchlistSubscriber(BaseModel):
@@ -309,9 +326,103 @@ class AlertRuleEngine:
             event_timestamp=disc.published_at or disc.replayed_at_utc,
         )
 
+    def enrich_dividend_alert(
+        self,
+        alert: DetectedAlert,
+        dividend_ctx: Mapping[str, Any] | None,
+    ) -> DetectedAlert:
+        """Append v1.5 dividend cut probability & safety tier context to a dividend alert."""
+        if alert.category != "DIVIDEND" or not dividend_ctx:
+            return alert
+        raw_tier = str(dividend_ctx.get("dividend_safety_tier") or "").strip().upper()
+        if raw_tier not in {"SAFE", "WATCH", "AT_RISK"}:
+            return alert
+
+        cut_prob = dividend_ctx.get("dividend_cut_prob")
+        payout = dividend_ctx.get("latest_payout_ratio_pct")
+        prob_en = (
+            f" (Cut >25% prob: {float(cut_prob) * 100.0:.1f}%)" if cut_prob is not None else ""
+        )
+        prob_id = (
+            f" (Prob. pangkas >25%: {float(cut_prob) * 100.0:.1f}%)" if cut_prob is not None else ""
+        )
+        payout_txt = f" | Payout: {float(payout):.1f}%" if payout is not None else ""
+        severity: AlertSeverity = "CRITICAL" if raw_tier == "AT_RISK" else alert.severity
+
+        return alert.model_copy(
+            update={
+                "severity": severity,
+                "details_en": (
+                    f"{alert.details_en}\n"
+                    f"Dividend Safety (v1.5 ML): [{raw_tier}]{prob_en}{payout_txt}"
+                ),
+                "details_id": (
+                    f"{alert.details_id}\n"
+                    f"Keamanan Dividen (ML v1.5): [{raw_tier}]{prob_id}{payout_txt}"
+                ),
+            }
+        )
+
+    def evaluate_dividend_safety(
+        self,
+        payload: DividendSafetyAlertPayload,
+    ) -> DetectedAlert | None:
+        """Generate a bilingual dividend sustainability warning when cut risk is elevated."""
+        if payload.dividend_safety_tier == "SAFE":
+            return None
+
+        severity: AlertSeverity = (
+            "CRITICAL" if payload.dividend_safety_tier == "AT_RISK" else "HIGH"
+        )
+        prob_pct = payload.dividend_cut_prob * 100.0
+        dps_txt = (
+            f"Rp{payload.dividend_per_share:,.0f}"
+            if payload.dividend_per_share is not None
+            else "N/A"
+        )
+        payout_txt = (
+            f"{payload.payout_ratio_pct:.1f}%" if payload.payout_ratio_pct is not None else "N/A"
+        )
+        cum_txt = payload.cum_date or "Upcoming"
+        cum_txt_id = payload.cum_date or "Mendatang"
+
+        details_en_parts = [
+            f"Cut >25% Prob: {prob_pct:.1f}% | DPS: {dps_txt} | "
+            f"Payout: {payout_txt} | Cum: {cum_txt}",
+        ]
+        details_id_parts = [
+            f"Prob. Pangkas >25%: {prob_pct:.1f}% | DPS: {dps_txt} | "
+            f"Payout: {payout_txt} | Cum: {cum_txt_id}",
+        ]
+        if payload.top_reason_en:
+            details_en_parts.append(f"Key Driver: {payload.top_reason_en}")
+        if payload.top_reason_id:
+            details_id_parts.append(f"Faktor Utama: {payload.top_reason_id}")
+
+        return DetectedAlert(
+            alert_type="DIVIDEND_ALERT",
+            severity=severity,
+            ticker=payload.ticker,
+            dedup_key=f"div_safety:{payload.ticker}:{payload.dividend_safety_tier}:{cum_txt}",
+            category="DIVIDEND",
+            headline_en=(
+                f"Dividend Sustainability Warning [{payload.dividend_safety_tier}]: "
+                f"{prob_pct:.1f}% probability of >25% dividend cut"
+            ),
+            headline_id=(
+                f"Peringatan Keamanan Dividen [{payload.dividend_safety_tier}]: "
+                f"probabilitas {prob_pct:.1f}% pemangkasan dividen >25%"
+            ),
+            details_en="\n".join(details_en_parts),
+            details_id="\n".join(details_id_parts),
+            event_timestamp=payload.event_timestamp,
+        )
+
     def _matches_preferences(self, alert: DetectedAlert, sub: WatchlistSubscriber) -> bool:
         if alert.alert_type == "TICK_ANOMALY":
             return sub.alert_on_anomaly
+        if alert.alert_type == "DIVIDEND_ALERT":
+            return sub.alert_on_dividend
         if alert.category == "DIVIDEND":
             return sub.alert_on_dividend or sub.alert_on_disclosure
         if alert.category == "SPECIAL_MONITORING":

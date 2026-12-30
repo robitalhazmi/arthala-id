@@ -33,6 +33,7 @@ PIPELINE_CLI_MODULES: tuple[str, ...] = (
     "pipelines.ml.promote",
     "pipelines.ml.score",
     "pipelines.ml.monitor",
+    "pipelines.ml.dividend_safety",
     "pipelines.replay.producer",
 )
 

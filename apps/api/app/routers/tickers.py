@@ -13,6 +13,7 @@ from apps.api.app.core.db import ApiRepositoryProtocol, normalize_ticker_symbol
 from apps.api.app.ml.shap_mapper import ShapDriverExplanation
 from apps.api.app.schemas.api import (
     DividendItem,
+    DividendSafetyTier,
     OhlcvPoint,
     QuarterlyFinancialItem,
     RiskTier,
@@ -40,6 +41,17 @@ def _opt_risk_tier(val: Any) -> RiskTier | None:
         return "WATCH"
     if raw == "HIGH_RISK":
         return "HIGH_RISK"
+    return None
+
+
+def _opt_dividend_safety_tier(val: Any) -> DividendSafetyTier | None:
+    raw = str(val).strip().upper() if val is not None else ""
+    if raw == "SAFE":
+        return "SAFE"
+    if raw == "WATCH":
+        return "WATCH"
+    if raw == "AT_RISK":
+        return "AT_RISK"
     return None
 
 
@@ -187,11 +199,8 @@ async def get_ticker_detail(
             recording_date=d.get("recording_date"),
             payment_date=d.get("payment_date"),
             payout_ratio_pct=_opt_float(d.get("payout_ratio_pct")),
-            dividend_safety_tier=(
-                str(d["dividend_safety_tier"])
-                if d.get("dividend_safety_tier") is not None
-                else None
-            ),
+            dividend_safety_tier=_opt_dividend_safety_tier(d.get("dividend_safety_tier")),
+            dividend_cut_prob=_opt_float(d.get("dividend_cut_prob")),
         )
         for d in div_rows
     ]

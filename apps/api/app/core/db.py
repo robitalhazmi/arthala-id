@@ -322,6 +322,7 @@ class PostgresApiRepository:
         )
         await self._ensure_users_password_hash_column()
         await self._ensure_quarterly_financials_cash_column()
+        await self._ensure_dividend_cut_prob_column()
 
     async def _ensure_users_password_hash_column(self) -> None:
         """Idempotently ensure additive ``users.password_hash`` exists on older DBs."""
@@ -395,6 +396,43 @@ class PostgresApiRepository:
             logger.info("api.quarterly_financials_cash_column_ensured")
         except Exception as exc:
             logger.warning("api.quarterly_financials_cash_column_check_failed", error=str(exc))
+
+    async def _ensure_dividend_cut_prob_column(self) -> None:
+        """Idempotently ensure additive ``fct_dividend_calendar.dividend_cut_prob``."""
+        if self._pool is None:
+            return
+        try:
+            async with self._pool.connection() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(
+                        """
+                        SELECT 1 AS ok
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = 'fct_dividend_calendar'
+                          AND column_name = 'dividend_cut_prob';
+                        """
+                    )
+                    if await cur.fetchone() is not None:
+                        return
+                    await cur.execute(
+                        """
+                        SELECT 1 AS ok
+                        FROM information_schema.tables
+                        WHERE table_schema = 'public'
+                          AND table_name = 'fct_dividend_calendar';
+                        """
+                    )
+                    if await cur.fetchone() is None:
+                        return
+                    await cur.execute(
+                        "ALTER TABLE fct_dividend_calendar "
+                        "ADD COLUMN IF NOT EXISTS dividend_cut_prob NUMERIC(6, 5);"
+                    )
+                await conn.commit()
+            logger.info("api.dividend_cut_prob_column_ensured")
+        except Exception as exc:
+            logger.warning("api.dividend_cut_prob_column_check_failed", error=str(exc))
 
     async def close(self) -> None:
         """Close the async Postgres pool cleanly on shutdown."""
@@ -836,7 +874,8 @@ class PostgresApiRepository:
                 recording_date,
                 payment_date,
                 payout_ratio_pct,
-                dividend_safety_tier
+                dividend_safety_tier,
+                dividend_cut_prob
             FROM fct_dividend_calendar
             WHERE ticker = %s
             ORDER BY cum_date DESC
@@ -897,6 +936,7 @@ class PostgresApiRepository:
                 c.payment_date,
                 c.payout_ratio_pct,
                 c.dividend_safety_tier,
+                c.dividend_cut_prob,
                 m.close_price,
                 m.dividend_yield_pct,
                 m.risk_tier

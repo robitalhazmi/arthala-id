@@ -2,6 +2,7 @@
 
 import { CalendarDays } from "lucide-react";
 
+import { DividendSafetyBadge } from "@/components/watchlist/DividendSafetyBadge";
 import type { DividendItem } from "@/lib/api/types";
 import { formatDate, formatIdr, formatPercent } from "@/lib/format";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
@@ -37,8 +38,11 @@ export function DividendHistoryCard({ dividends }: { dividends: DividendItem[] }
                 <th className="px-3 py-2">{t.tickerPage.dividends.columns.cumDate}</th>
                 <th className="px-3 py-2">{t.tickerPage.dividends.columns.exDate}</th>
                 <th className="px-3 py-2">{t.tickerPage.dividends.columns.paymentDate}</th>
-                <th className="py-2 pl-3 text-right">
+                <th className="px-3 py-2 text-right">
                   {t.tickerPage.dividends.columns.payoutRatio}
+                </th>
+                <th className="py-2 pl-3 text-right">
+                  {t.tickerPage.dividends.columns.safety}
                 </th>
               </tr>
             </thead>
@@ -60,8 +64,14 @@ export function DividendHistoryCard({ dividends }: { dividends: DividendItem[] }
                   <td className="px-3 py-2.5 text-slate-400 whitespace-nowrap">
                     {formatDate(div.payment_date, locale)}
                   </td>
-                  <td className="py-2.5 pl-3 text-right text-slate-200 whitespace-nowrap">
+                  <td className="px-3 py-2.5 text-right text-slate-200 whitespace-nowrap">
                     {formatPercent(div.payout_ratio_pct, locale, { decimals: 1 })}
+                  </td>
+                  <td className="py-2.5 pl-3 text-right whitespace-nowrap">
+                    <DividendSafetyBadge
+                      tier={div.dividend_safety_tier}
+                      cutProb={div.dividend_cut_prob}
+                    />
                   </td>
                 </tr>
               ))}

@@ -93,7 +93,7 @@
 ---
 
 ## Phase 6: Post-MVP Expansion (v1.5 & v2)
-- [ ] **6.1 v1.5 Dividend Sustainability Predictor:** Train LightGBM classifier predicting $> 25\%$ dividend cut probability using Gold features + payout history; surface on `/watchlist` calendar and `@ArthalaIDBot` alerts.
+- [x] **6.1 v1.5 Dividend Sustainability Predictor:** Built leak-free dbt Gold feature store (`pipelines/dbt/models/gold/feat_dividend_safety.sql` + singular zero-leakage test), causal LightGBM `> 25%` dividend cut classifier + MLflow `@staging -> @production` promotion gate + bilingual SHAP & Neon batch scorer (`pipelines/ml/dividend_safety.py`, wired into `ml_retrain.yml` & `etl_daily.yml`), additive `fct_dividend_calendar.dividend_cut_prob` DDL/API serialization, bilingual `DividendSafetyBadge` on `/watchlist` calendar & `/ticker/[symbol]`, and `@ArthalaIDBot` dividend cut-risk alerts & `/score` + `/watchlist` enrichment (0 MiB extra Coolify VPS RAM).
 - [ ] **6.2 v1.5 Streaming Anomaly & Disclosure Classifier:** Upgrade `apps/worker` with online Z-score / Isolation Forest tick anomaly detection and Indonesian IDX disclosure keyword/NLP urgency classification.
 - [ ] **6.3 v2 Personalized Stock Screener & Portfolio Risk Recommender:** Analyze user watchlist sector concentration & risk profile to recommend diversifying IDX dividend/value candidates.
 - [ ] **6.4 v2 Pro Developer API Tier:** Add scoped API keys, rate limiting, and usage metering on top of existing FastAPI endpoints.

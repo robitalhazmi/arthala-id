@@ -212,6 +212,10 @@ ON CONFLICT (ticker, fiscal_year, fiscal_quarter) DO UPDATE SET
     filing_date = EXCLUDED.filing_date;
 """
 
+SQL_ENSURE_DIVIDEND_CUT_PROB_COL = (
+    "ALTER TABLE fct_dividend_calendar ADD COLUMN IF NOT EXISTS dividend_cut_prob NUMERIC(6, 5);"
+)
+
 SQL_PRUNE_SHIFTED_DIVIDEND_CUM_DATE = """
 DELETE FROM fct_dividend_calendar
 WHERE ticker = %s
@@ -745,6 +749,7 @@ class PostgresNeonBatchWriter:
         ]
         with psycopg.connect(self._postgres_url, prepare_threshold=None) as conn:
             with conn.cursor() as cur:
+                cur.execute(SQL_ENSURE_DIVIDEND_CUT_PROB_COL)
                 if prune_params:
                     for offset in range(0, len(prune_params), self._chunk_size):
                         cur.executemany(

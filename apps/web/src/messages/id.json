@@ -35,6 +35,13 @@
       "SAFE": "Aman",
       "WATCH": "Waspada",
       "HIGH_RISK": "Risiko Tinggi"
+    },
+    "dividendSafety": {
+      "SAFE": "Dividen Aman",
+      "WATCH": "Waspada Pangkas",
+      "AT_RISK": "Risiko Pangkas",
+      "pending": "Menunggu ML",
+      "cutProb": "Pangkas >25%: {pct}"
     }
   },
   "home": {
@@ -248,7 +255,8 @@
         "cumDate": "Cum-Date",
         "exDate": "Ex-Date",
         "paymentDate": "Tgl Bayar",
-        "payoutRatio": "Rasio Payout"
+        "payoutRatio": "Rasio Payout",
+        "safety": "Aman Dividen"
       },
       "empty": "Belum ada catatan dividen tunai terbaru untuk emiten ini."
     }
@@ -360,6 +368,7 @@
         "exDate": "Ex-Date",
         "paymentDate": "Tgl Bayar",
         "payoutRatio": "Payout",
+        "safety": "Aman Dividen",
         "risk": "Risiko ML"
       }
     },

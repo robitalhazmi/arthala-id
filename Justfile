@@ -165,6 +165,16 @@ ml-promote:
 ml-score:
     uv run python -m pipelines.ml.score --env local --source auto --model-source auto
 
+# Train & promote v1.5 LightGBM dividend sustainability model locally (Task 6.1)
+[group('pipelines')]
+ml-dividend-train:
+    uv run python -m pipelines.ml.dividend_safety --action train --env local --source auto
+
+# Batch-score v1.5 dividend cut risk into local Postgres fct_dividend_calendar (Task 6.1)
+[group('pipelines')]
+ml-dividend-score:
+    uv run python -m pipelines.ml.dividend_safety --action score --env local --source auto --model-source auto
+
 # Evidently drift check locally (Phase 2)
 [group('pipelines')]
 ml-monitor:

@@ -35,6 +35,13 @@
       "SAFE": "Safe",
       "WATCH": "Watch",
       "HIGH_RISK": "High Risk"
+    },
+    "dividendSafety": {
+      "SAFE": "Safe Payout",
+      "WATCH": "Watch Cut",
+      "AT_RISK": "Cut Risk",
+      "pending": "Pending ML",
+      "cutProb": "Cut >25%: {pct}"
     }
   },
   "home": {
@@ -248,7 +255,8 @@
         "cumDate": "Cum-Date",
         "exDate": "Ex-Date",
         "paymentDate": "Payment Date",
-        "payoutRatio": "Payout Ratio"
+        "payoutRatio": "Payout Ratio",
+        "safety": "Div. Safety"
       },
       "empty": "No recent cash dividend records for this issuer."
     }
@@ -360,6 +368,7 @@
         "exDate": "Ex-Date",
         "paymentDate": "Payment Date",
         "payoutRatio": "Payout",
+        "safety": "Div. Safety",
         "risk": "ML Risk"
       }
     },

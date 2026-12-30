@@ -175,3 +175,110 @@ models:
       - name: model_version
         tests:
           - not_null
+
+  - name: feat_dividend_safety
+    description: "Gold v1.5 ML Feature Store for IDX dividend sustainability & >25% cut probability prediction."
+    columns:
+      - name: dividend_feature_key
+        tests:
+          - unique
+          - not_null
+      - name: ticker
+        tests:
+          - not_null
+      - name: sector
+        tests:
+          - not_null
+      - name: is_banking_sector
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [true, false]
+      - name: fiscal_year
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 2000
+                max_value: 2100
+      - name: filing_date
+        tests:
+          - not_null
+      - name: annual_dps
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                inclusive: false
+      - name: dps_growth_yoy_pct
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: -100
+                max_value: 500
+      - name: dps_3y_trend_ratio
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 5
+      - name: payout_ratio_pct
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 500
+      - name: cash_payout_coverage
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: -10
+                max_value: 25
+      - name: dividend_streak_years
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 1
+                max_value: 10
+      - name: prior_cut_count_3y
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 3
+      - name: dividend_yield_pct
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: roe_pct
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: -500
+                max_value: 500
+      - name: altman_z_score
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: -50
+                max_value: 100
+      - name: short_term_debt_pressure
+        tests:
+          - not_null
+          - numeric_range:
+              arguments:
+                min_value: 0
+                max_value: 100
