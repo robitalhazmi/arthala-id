@@ -8,8 +8,10 @@ import type {
   DividendCalendarQueryParams,
   DividendCalendarResponse,
   HealthResponse,
+  PortfolioRecommendationsResponse,
   PredictDistressRequest,
   PredictDistressResponse,
+  RiskProfile,
   ScreenerQueryParams,
   ScreenerResponse,
   SystemStatusResponse,
@@ -291,6 +293,38 @@ export class ArthalaApiClient {
       "/v1/watchlist/telegram-link",
       { method: "POST" },
       { ...options, accessToken },
+    );
+  }
+
+  async getWatchlistRecommendations(
+    accessToken: string,
+    params: { risk_profile?: RiskProfile; limit?: number } = {},
+    options?: Omit<RequestOptions, "accessToken">,
+  ): Promise<PortfolioRecommendationsResponse> {
+    const query = buildQueryString({ ...params });
+    return this.request<PortfolioRecommendationsResponse>(
+      `/v1/watchlist/recommendations${query}`,
+      { method: "GET" },
+      { ...options, accessToken },
+    );
+  }
+
+  async getScreenerRecommendations(
+    params: { tickers?: string[]; risk_profile?: RiskProfile; limit?: number } = {},
+    options?: RequestOptions,
+  ): Promise<PortfolioRecommendationsResponse> {
+    const normalizedTickers = (params.tickers ?? [])
+      .map((t) => normalizeTicker(t))
+      .filter((t) => t.length > 0);
+    const query = buildQueryString({
+      tickers: normalizedTickers.length > 0 ? normalizedTickers.join(",") : undefined,
+      risk_profile: params.risk_profile,
+      limit: params.limit,
+    });
+    return this.request<PortfolioRecommendationsResponse>(
+      `/v1/screener/recommendations${query}`,
+      { method: "GET" },
+      options,
     );
   }
 }

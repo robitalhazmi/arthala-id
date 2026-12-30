@@ -372,6 +372,52 @@
         "risk": "Risiko ML"
       }
     },
+    "recommender": {
+      "eyebrow": "Inteligensi Portofolio v2 & Peringkat Kosinus",
+      "title": "Rekomendasi Diversifikasi & Risiko Portofolio",
+      "subtitle": "Menganalisis konsentrasi sektor watchlist (HHI) dan profil risiko ML untuk merekomendasikan kandidat dividen & value BEI penyeimbang.",
+      "profiles": {
+        "BALANCED": "Seimbang",
+        "CONSERVATIVE": "Konservatif",
+        "INCOME": "Pendapatan Dividen",
+        "GROWTH": "Value & Pertumbuhan"
+      },
+      "concentration": {
+        "EMPTY": "Mulai Baru",
+        "WELL_DIVERSIFIED": "Terdiversifikasi Baik",
+        "MODERATE": "Konsentrasi Moderat",
+        "HIGH": "Konsentrasi Tinggi"
+      },
+      "metrics": {
+        "diversificationScore": "Skor Diversifikasi",
+        "hhiIndex": "HHI Sektor",
+        "avgYield": "Rata-Rata Yield",
+        "avgDistress": "Rata-Rata Risiko",
+        "avgRoe": "Rata-Rata ROE",
+        "sectorExposure": "Eksposur Sektor Watchlist",
+        "analyzedTickers": "{count} emiten watchlist dianalisis",
+        "coldStartLabel": "Menjelajahi seluruh emiten BEI"
+      },
+      "candidate": {
+        "matchScore": "Cocok {score}%",
+        "newSector": "+ Sektor Baru",
+        "hhiReduction": "HHI -{delta}",
+        "cosineLabel": "Kosinus {score}",
+        "price": "Harga",
+        "yield": "Yield",
+        "per": "PER",
+        "pbv": "PBV",
+        "roe": "ROE",
+        "addToWatchlist": "Tambah ke Watchlist",
+        "inWatchlist": "Di Watchlist",
+        "signInToSave": "Masuk di atas untuk menyimpan"
+      },
+      "loadingBody": "Menghitung konsentrasi portofolio dan kandidat diversifikasi BEI dari arthala-api...",
+      "unavailableTitle": "Tidak dapat memuat rekomendasi portofolio",
+      "unavailableBody": "Gagal menghubungi arthala-api untuk menganalisis konsentrasi watchlist Anda. Periksa koneksi lalu coba lagi.",
+      "emptyTitle": "Tidak ada kandidat diversifikasi tambahan",
+      "emptyBody": "Seluruh emiten sehat non-FCA pada daftar BEI saat ini sudah ada di watchlist Anda."
+    },
     "freeTierTitle": "Paket Gratis",
     "freeTierPrice": "Rp0 / bulan",
     "freeTierFeatures": [

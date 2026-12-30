@@ -12,6 +12,9 @@ from apps.api.app.ml.shap_mapper import ShapDriverExplanation
 
 RiskTier = Literal["SAFE", "WATCH", "HIGH_RISK"]
 DividendSafetyTier = Literal["SAFE", "WATCH", "AT_RISK"]
+RiskProfile = Literal["CONSERVATIVE", "BALANCED", "INCOME", "GROWTH"]
+ConcentrationTier = Literal["EMPTY", "WELL_DIVERSIFIED", "MODERATE", "HIGH"]
+RecommendationSource = Literal["watchlist", "custom_tickers", "cold_start"]
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -393,3 +396,75 @@ class SystemStatusResponse(BaseModel):
     last_drift_check_at: datetime | None = None
     total_rows_quarantined_recent: int
     pipelines: list[PipelineRunStatusItem]
+
+
+class SectorExposureItem(BaseModel):
+    """Single IDX sector exposure slice inside a user's watchlist portfolio."""
+
+    sector: str
+    count: int = Field(ge=1)
+    weight_pct: float = Field(ge=0.0, le=100.0)
+    tickers: list[str]
+
+
+class PortfolioRiskProfile(BaseModel):
+    """Watchlist sector concentration (HHI) and risk profile diagnostics (Task 6.3)."""
+
+    watched_count: int = Field(ge=0)
+    sector_count: int = Field(ge=0)
+    hhi_index: float = Field(ge=0.0, le=1.0)
+    diversification_score: float = Field(ge=0.0, le=100.0)
+    concentration_tier: ConcentrationTier
+    dominant_sector: str | None = None
+    dominant_sector_weight_pct: float = Field(default=0.0, ge=0.0, le=100.0)
+    avg_distress_prob: float | None = Field(default=None, ge=0.0, le=1.0)
+    avg_dividend_yield_pct: float | None = None
+    avg_roe_pct: float | None = None
+    avg_per_ttm: float | None = None
+    avg_pbv: float | None = None
+    risk_tier_counts: dict[str, int] = Field(
+        default_factory=lambda: {"SAFE": 0, "WATCH": 0, "HIGH_RISK": 0}
+    )
+    sector_breakdown: list[SectorExposureItem] = Field(default_factory=list)
+    summary_en: str
+    summary_id: str
+
+
+class RecommendedCandidateItem(BaseModel):
+    """Single diversifying IDX dividend/value candidate scored via cosine similarity."""
+
+    ticker: str
+    company_name: str
+    sector: str | None = None
+    sub_sector: str | None = None
+    close_price: float | None = None
+    daily_change_pct: float | None = None
+    per_ttm: float | None = None
+    pbv: float | None = None
+    roe_pct: float | None = None
+    dividend_yield_pct: float | None = None
+    altman_z_score: float | None = None
+    distress_prob: float | None = Field(default=None, ge=0.0, le=1.0)
+    risk_tier: RiskTier | None = None
+    dividend_safety_tier: DividendSafetyTier | None = None
+    dividend_cut_prob: float | None = Field(default=None, ge=0.0, le=1.0)
+    match_score: float = Field(ge=0.0, le=100.0)
+    cosine_similarity: float = Field(ge=0.0, le=1.0)
+    diversification_gain: float = Field(ge=0.0, le=1.0)
+    projected_hhi: float = Field(ge=0.0, le=1.0)
+    projected_hhi_delta: float
+    diversifies_sector: bool
+    reasons_en: list[str]
+    reasons_id: list[str]
+
+
+class PortfolioRecommendationsResponse(BaseModel):
+    """Response payload for v2 Personalized Portfolio Risk Recommender (Task 6.3)."""
+
+    risk_profile: RiskProfile
+    source: RecommendationSource
+    analyzed_tickers: list[str]
+    universe_size: int = Field(ge=0)
+    portfolio_profile: PortfolioRiskProfile
+    recommendations: list[RecommendedCandidateItem]
+    generated_at_utc: datetime
