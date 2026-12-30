@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import joblib
@@ -353,3 +354,61 @@ def test_configure_mlflow_s3_env_and_cli_main_offline(
 
     exit_code = main(["--env", "local", "--source", "fixtures", "--n-estimators", "25"])
     assert exit_code == 0
+
+
+def test_cli_prod_auto_falls_back_on_single_class_lakehouse_while_explicit_s3_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify ``--env prod --source auto`` handles zero-positive S3 panels without crashing."""
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{tmp_path / 'prod_auto_mlflow.db'}")
+    monkeypatch.setenv(
+        "MLFLOW_ARTIFACT_ROOT", (tmp_path / "prod_auto_artifacts").resolve().as_uri()
+    )
+    monkeypatch.setenv("MLFLOW_EXPERIMENT_NAME", "arthala-prod-auto-test")
+    monkeypatch.setenv("MLFLOW_MODEL_NAME", "arthala-prod-auto-lgbm")
+    monkeypatch.setenv("R2_ENDPOINT_URL", "https://s3.us-east-005.backblazeb2.com")
+    monkeypatch.setenv("R2_BUCKET", "arthala-lakehouse")
+
+    # Simulate a live S3 panel containing only healthy blue chips (0 positives).
+    offline_df, offline_summary = build_offline_training_dataset(horizon_days=365)
+    zero_pos_df = offline_df[offline_df["label_distress"] == 0].head(24).copy()
+    zero_pos_summary = replace(
+        offline_summary,
+        rows_total=len(zero_pos_df),
+        positives_total=0,
+        positive_rate=0.0,
+    )
+
+    sentinel_bundle = object()
+
+    class _FakeReader:
+        def load_label_inputs(self) -> object:
+            return sentinel_bundle
+
+    from pipelines.ml.labels import build_labeled_training_dataset as orig_build_labeled
+
+    def _patched_build_labeled(bundle: object, **kwargs: object) -> object:
+        if bundle is sentinel_bundle:
+            return zero_pos_df, zero_pos_summary
+        return orig_build_labeled(bundle, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(
+        "pipelines.ml.train.build_label_source_reader",
+        lambda *_a, **_kw: _FakeReader(),
+    )
+    monkeypatch.setattr(
+        "pipelines.ml.train.build_labeled_training_dataset",
+        _patched_build_labeled,
+    )
+    monkeypatch.setattr(
+        "pipelines.ml.train.upload_inference_bundle_s3",
+        lambda *_a, **_kw: "s3://arthala-lakehouse/mlflow-artifacts/bundles/mock.joblib",
+    )
+
+    # `--source auto` falls back cleanly to the balanced offline panel and succeeds
+    assert main(["--env", "prod", "--source", "auto", "--n-estimators", "20"]) == 0
+
+    # Explicit `--source s3` remains strict and fails fast on single-class data
+    with pytest.raises(ValueError, match="both positive and negative classes"):
+        main(["--env", "prod", "--source", "s3", "--n-estimators", "20"])

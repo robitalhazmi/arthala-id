@@ -1370,9 +1370,13 @@ def main(argv: list[str] | None = None) -> int:
                 bundle,
                 horizon_days=int(args.horizon_days),
             )
-            if env_mode == "local" and not _has_sufficient_cv_class_balance(labeled_df):
+            if (env_mode == "local" or source_mode == "auto") and not (
+                _has_sufficient_cv_class_balance(labeled_df)
+            ):
                 logger.warning(
-                    "ml_train.local_insufficient_positives_using_fixtures",
+                    "ml_train.insufficient_positives_using_offline_panel",
+                    env=env_mode,
+                    source=source_mode,
                     rows_total=summary.rows_total,
                     positives_total=summary.positives_total,
                 )
