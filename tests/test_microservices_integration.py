@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -96,6 +97,8 @@ class _SharedInMemoryNeonStore:
         self.opened = False
         self.closed = False
         self.db_ok = True
+        self.api_keys: dict[str, dict[str, Any]] = {}
+        self.api_usage_daily: dict[tuple[str, date, str], dict[str, Any]] = {}
         self.users: dict[str, dict[str, Any]] = {
             PRO_USER_ID: {
                 "id": PRO_USER_ID,
@@ -422,6 +425,130 @@ class _SharedInMemoryNeonStore:
             "active_model_version": "arthala-distress-lgbm-v3",
             "drift_detected": False,
             "pipelines": list(self.pipelines),
+        }
+
+    # --- v2 Pro Developer API Tier methods (ApiRepositoryProtocol) -----------
+
+    async def create_api_key(
+        self,
+        *,
+        user_id: str,
+        name: str,
+        key_prefix: str,
+        key_hash: str,
+        scopes: list[str],
+        rate_limit_per_min: int,
+        daily_quota: int,
+        expires_at: datetime | None,
+    ) -> dict[str, Any]:
+        key_id = str(uuid.uuid4())
+        row = {
+            "id": key_id,
+            "user_id": user_id,
+            "name": name,
+            "key_prefix": key_prefix,
+            "key_hash": key_hash,
+            "scopes": list(scopes),
+            "rate_limit_per_min": rate_limit_per_min,
+            "daily_quota": daily_quota,
+            "is_active": True,
+            "last_used_at": None,
+            "expires_at": expires_at,
+            "revoked_at": None,
+            "created_at": datetime.now(tz=UTC),
+        }
+        self.api_keys[key_id] = row
+        return {**row, "requests_today": 0, "total_requests": 0}
+
+    async def list_api_keys(self, user_id: str) -> list[dict[str, Any]]:
+        return [
+            {**row, "requests_today": 0, "total_requests": 0}
+            for row in self.api_keys.values()
+            if row["user_id"] == user_id
+        ]
+
+    async def count_active_api_keys(self, user_id: str) -> int:
+        return sum(
+            1
+            for row in self.api_keys.values()
+            if row["user_id"] == user_id and row["is_active"] and row["revoked_at"] is None
+        )
+
+    async def get_api_key_by_hash(self, key_hash: str) -> dict[str, Any] | None:
+        for row in self.api_keys.values():
+            if row["key_hash"] == key_hash:
+                owner = self.users.get(row["user_id"])
+                if owner is None:
+                    return None
+                return {
+                    **row,
+                    "user_email": owner["email"],
+                    "user_full_name": owner.get("full_name"),
+                    "user_preferred_lang": owner.get("preferred_lang", "en"),
+                    "user_telegram_chat_id": owner.get("telegram_chat_id"),
+                    "user_plan_tier": owner.get("plan_tier", "FREE"),
+                    "user_pro_expires_at": owner.get("pro_expires_at"),
+                }
+        return None
+
+    async def revoke_api_key(self, *, user_id: str, key_id: str) -> bool:
+        row = self.api_keys.get(key_id)
+        if row is None or row["user_id"] != user_id or not row["is_active"]:
+            return False
+        row["is_active"] = False
+        row["revoked_at"] = datetime.now(tz=UTC)
+        return True
+
+    async def get_api_key_daily_usage_count(
+        self,
+        *,
+        api_key_id: str,
+        usage_date: date,
+    ) -> int:
+        return sum(
+            int(u["request_count"])
+            for (u_kid, u_date, _), u in self.api_usage_daily.items()
+            if u_kid == api_key_id and u_date == usage_date
+        )
+
+    async def record_api_usage(
+        self,
+        *,
+        api_key_id: str,
+        usage_date: date,
+        endpoint_group: str,
+        is_error: bool,
+        is_rate_limited: bool,
+        latency_ms: float,
+    ) -> None:
+        entry = self.api_usage_daily.setdefault(
+            (api_key_id, usage_date, endpoint_group),
+            {
+                "request_count": 0,
+                "error_count": 0,
+                "rate_limited_count": 0,
+                "total_latency_ms": 0.0,
+            },
+        )
+        if is_rate_limited:
+            entry["rate_limited_count"] += 1
+        else:
+            entry["request_count"] += 1
+            if is_error:
+                entry["error_count"] += 1
+            entry["total_latency_ms"] += max(0.0, float(latency_ms))
+
+    async def get_developer_usage_summary(
+        self,
+        *,
+        user_id: str,
+        days: int = 14,
+    ) -> dict[str, Any]:
+        return {
+            "days": max(1, min(90, days)),
+            "requests_today": 0,
+            "daily": [],
+            "by_endpoint": [],
         }
 
 

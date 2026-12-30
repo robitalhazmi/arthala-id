@@ -436,3 +436,139 @@ describe("v2 portfolio risk & diversification recommender client and i18n", () =
     }
   });
 });
+
+describe("v2 Pro Developer API Tier client & i18n (Task 6.4)", () => {
+  it("calls developer keys CRUD and usage metering endpoints with Bearer auth", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes("/v1/developer/usage")) {
+        return new Response(
+          JSON.stringify({
+            days: 14,
+            plan_tier: "PRO",
+            is_pro_active: true,
+            rate_limit_per_min: 120,
+            daily_quota: 10000,
+            requests_today: 42,
+            daily_remaining: 9958,
+            total_requests_window: 128,
+            total_errors_window: 1,
+            total_rate_limited_window: 0,
+            avg_latency_ms: 18.4,
+            daily: [],
+            by_endpoint: [
+              {
+                endpoint_group: "screener",
+                request_count: 100,
+                error_count: 0,
+                rate_limited_count: 0,
+                avg_latency_ms: 14.2,
+              },
+            ],
+            generated_at_utc: "2026-12-30T10:00:00Z",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/v1/developer/keys/key-1")) {
+        return new Response(JSON.stringify({ revoked: true, key_id: "key-1" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          key: {
+            id: "key-1",
+            name: "Quant Notebook",
+            key_prefix: "arth_live_00000000",
+            scopes: ["screener:read", "predict:write"],
+            rate_limit_per_min: 120,
+            daily_quota: 10000,
+            is_active: true,
+            requests_today: 0,
+            total_requests: 0,
+            last_used_at: null,
+            expires_at: null,
+            revoked_at: null,
+            created_at: "2026-12-30T10:00:00Z",
+          },
+          api_key: "arth_live_00000000_000000000000",
+          curl_example: "curl -H 'X-API-Key: ...' https://arthala-api.example.com/v1/screener",
+          tier: {
+            plan_tier: "PRO",
+            is_pro_active: true,
+            max_active_keys: 5,
+            active_key_count: 1,
+            rate_limit_per_min: 120,
+            daily_quota: 10000,
+            allowed_scopes: [
+              "screener:read",
+              "tickers:read",
+              "dividends:read",
+              "predict:write",
+              "watchlist:read",
+              "watchlist:write",
+            ],
+            pro_only_scopes: ["predict:write", "watchlist:write"],
+          },
+          keys: [],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    const client = new ArthalaApiClient({
+      baseUrl: "https://arthala-api.example.com",
+      fetchImpl: fetchMock,
+    });
+
+    const created = await client.createDeveloperApiKey(
+      { name: "Quant Notebook", scopes: ["screener:read", "predict:write"], expires_in_days: 90 },
+      "jwt-pro-tok",
+    );
+    expect(created.api_key).toContain("arth_live_00000000");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://arthala-api.example.com/v1/developer/keys",
+      expect.objectContaining({ method: "POST" }),
+    );
+    const firstHeaders = fetchMock.mock.calls[0]?.[1]?.headers as Headers;
+    expect(firstHeaders.get("Authorization")).toBe("Bearer jwt-pro-tok");
+
+    await client.listDeveloperApiKeys("jwt-pro-tok");
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "https://arthala-api.example.com/v1/developer/keys",
+      expect.objectContaining({ method: "GET" }),
+    );
+
+    const usage = await client.getDeveloperApiUsage("jwt-pro-tok", 14);
+    expect(usage.requests_today).toBe(42);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "https://arthala-api.example.com/v1/developer/usage?days=14",
+      expect.objectContaining({ method: "GET" }),
+    );
+
+    const revoked = await client.revokeDeveloperApiKey("key-1", "jwt-pro-tok");
+    expect(revoked.revoked).toBe(true);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "https://arthala-api.example.com/v1/developer/keys/key-1",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+  });
+
+  it("provides complete bilingual EN and ID copy for v2 Developer API console", () => {
+    for (const dict of [enMessages, idMessages]) {
+      const dev = dict.watchlistPage.developerApi;
+      expect(dev.title).toBeTruthy();
+      expect(dev.quotaRemaining).toContain("{remaining}");
+      expect(dev.keyLimitReached).toContain("{active}");
+      expect(dev.keyLimitReached).toContain("{max}");
+      expect(dev.scopes["screener:read"]).toBeTruthy();
+      expect(dev.scopes["tickers:read"]).toBeTruthy();
+      expect(dev.scopes["dividends:read"]).toBeTruthy();
+      expect(dev.scopes["watchlist:read"]).toBeTruthy();
+      expect(dev.scopes["predict:write"]).toBeTruthy();
+      expect(dev.scopes["watchlist:write"]).toBeTruthy();
+    }
+  });
+});

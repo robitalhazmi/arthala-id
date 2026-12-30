@@ -112,6 +112,8 @@ class _FakeApiRepository:
         self.db_ok: bool = True
         self.opened: bool = False
         self.closed: bool = False
+        self.api_keys: dict[str, dict[str, Any]] = {}
+        self.api_usage_daily: dict[tuple[str, date, str], dict[str, Any]] = {}
         self.tickers: dict[str, dict[str, Any]] = {
             "BBCA": {
                 "ticker": "BBCA",
@@ -805,6 +807,202 @@ class _FakeApiRepository:
             "tickers_tracked": len(self.tickers),
             "latest_screener_as_of": date(2026, 11, 28),
             "screener_model_version": "arthala-distress-lgbm-v3",
+        }
+
+    # --- v2 Pro Developer API Tier (Task 6.4) --------------------------------
+
+    async def create_api_key(
+        self,
+        *,
+        user_id: str,
+        name: str,
+        key_prefix: str,
+        key_hash: str,
+        scopes: list[str],
+        rate_limit_per_min: int,
+        daily_quota: int,
+        expires_at: datetime | None,
+    ) -> dict[str, Any]:
+        key_id = str(uuid.uuid4())
+        row = {
+            "id": key_id,
+            "user_id": user_id,
+            "name": name,
+            "key_prefix": key_prefix,
+            "key_hash": key_hash,
+            "scopes": list(scopes),
+            "rate_limit_per_min": rate_limit_per_min,
+            "daily_quota": daily_quota,
+            "is_active": True,
+            "last_used_at": None,
+            "expires_at": expires_at,
+            "revoked_at": None,
+            "created_at": datetime.now(tz=UTC),
+        }
+        self.api_keys[key_id] = row
+        return {**row, "requests_today": 0, "total_requests": 0}
+
+    async def list_api_keys(self, user_id: str) -> list[dict[str, Any]]:
+        today = datetime.now(tz=UTC).date()
+        results: list[dict[str, Any]] = []
+        for row in self.api_keys.values():
+            if row["user_id"] != user_id:
+                continue
+            kid = row["id"]
+            today_req = sum(
+                int(u["request_count"])
+                for (u_kid, u_date, _), u in self.api_usage_daily.items()
+                if u_kid == kid and u_date == today
+            )
+            total_req = sum(
+                int(u["request_count"])
+                for (u_kid, _, _), u in self.api_usage_daily.items()
+                if u_kid == kid
+            )
+            results.append({**row, "requests_today": today_req, "total_requests": total_req})
+        results.sort(key=lambda r: (not bool(r["is_active"]), -r["created_at"].timestamp()))
+        return results
+
+    async def count_active_api_keys(self, user_id: str) -> int:
+        now = datetime.now(tz=UTC)
+        count = 0
+        for row in self.api_keys.values():
+            if row["user_id"] != user_id or not row["is_active"] or row["revoked_at"] is not None:
+                continue
+            exp = row.get("expires_at")
+            if exp is not None and exp <= now:
+                continue
+            count += 1
+        return count
+
+    async def get_api_key_by_hash(self, key_hash: str) -> dict[str, Any] | None:
+        for row in self.api_keys.values():
+            if row["key_hash"] == key_hash:
+                owner = self.users.get(row["user_id"])
+                if owner is None:
+                    return None
+                return {
+                    **row,
+                    "user_email": owner["email"],
+                    "user_full_name": owner.get("full_name"),
+                    "user_preferred_lang": owner.get("preferred_lang", "en"),
+                    "user_telegram_chat_id": owner.get("telegram_chat_id"),
+                    "user_plan_tier": owner.get("plan_tier", "FREE"),
+                    "user_pro_expires_at": owner.get("pro_expires_at"),
+                }
+        return None
+
+    async def revoke_api_key(self, *, user_id: str, key_id: str) -> bool:
+        row = self.api_keys.get(key_id)
+        if row is None or row["user_id"] != user_id or not row["is_active"]:
+            return False
+        row["is_active"] = False
+        row["revoked_at"] = datetime.now(tz=UTC)
+        return True
+
+    async def get_api_key_daily_usage_count(
+        self,
+        *,
+        api_key_id: str,
+        usage_date: date,
+    ) -> int:
+        return sum(
+            int(u["request_count"])
+            for (u_kid, u_date, _), u in self.api_usage_daily.items()
+            if u_kid == api_key_id and u_date == usage_date
+        )
+
+    async def record_api_usage(
+        self,
+        *,
+        api_key_id: str,
+        usage_date: date,
+        endpoint_group: str,
+        is_error: bool,
+        is_rate_limited: bool,
+        latency_ms: float,
+    ) -> None:
+        bucket_key = (api_key_id, usage_date, endpoint_group)
+        entry = self.api_usage_daily.setdefault(
+            bucket_key,
+            {
+                "api_key_id": api_key_id,
+                "usage_date": usage_date,
+                "endpoint_group": endpoint_group,
+                "request_count": 0,
+                "error_count": 0,
+                "rate_limited_count": 0,
+                "total_latency_ms": 0.0,
+            },
+        )
+        if is_rate_limited:
+            entry["rate_limited_count"] += 1
+        else:
+            entry["request_count"] += 1
+            if is_error:
+                entry["error_count"] += 1
+            entry["total_latency_ms"] += max(0.0, float(latency_ms))
+        if api_key_id in self.api_keys:
+            self.api_keys[api_key_id]["last_used_at"] = datetime.now(tz=UTC)
+
+    async def get_developer_usage_summary(
+        self,
+        *,
+        user_id: str,
+        days: int = 14,
+    ) -> dict[str, Any]:
+        bounded_days = max(1, min(90, days))
+        today = datetime.now(tz=UTC).date()
+        start_date = today - timedelta(days=bounded_days - 1)
+        owned_ids = {kid for kid, row in self.api_keys.items() if row["user_id"] == user_id}
+
+        daily_agg: dict[date, dict[str, Any]] = {}
+        endpoint_agg: dict[str, dict[str, Any]] = {}
+        requests_today = 0
+
+        for (kid, u_date, ep), u in self.api_usage_daily.items():
+            if kid not in owned_ids or u_date < start_date:
+                continue
+            if u_date == today:
+                requests_today += int(u["request_count"])
+            d_row = daily_agg.setdefault(
+                u_date,
+                {
+                    "usage_date": u_date,
+                    "request_count": 0,
+                    "error_count": 0,
+                    "rate_limited_count": 0,
+                    "total_latency_ms": 0.0,
+                },
+            )
+            d_row["request_count"] += int(u["request_count"])
+            d_row["error_count"] += int(u["error_count"])
+            d_row["rate_limited_count"] += int(u["rate_limited_count"])
+            d_row["total_latency_ms"] += float(u["total_latency_ms"])
+
+            e_row = endpoint_agg.setdefault(
+                ep,
+                {
+                    "endpoint_group": ep,
+                    "request_count": 0,
+                    "error_count": 0,
+                    "rate_limited_count": 0,
+                    "total_latency_ms": 0.0,
+                },
+            )
+            e_row["request_count"] += int(u["request_count"])
+            e_row["error_count"] += int(u["error_count"])
+            e_row["rate_limited_count"] += int(u["rate_limited_count"])
+            e_row["total_latency_ms"] += float(u["total_latency_ms"])
+
+        return {
+            "days": bounded_days,
+            "requests_today": requests_today,
+            "daily": [daily_agg[d] for d in sorted(daily_agg)],
+            "by_endpoint": sorted(
+                endpoint_agg.values(),
+                key=lambda x: (-int(x["request_count"]), str(x["endpoint_group"])),
+            ),
         }
 
 

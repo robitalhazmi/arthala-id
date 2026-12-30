@@ -147,3 +147,38 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
     started_at          TIMESTAMPTZ DEFAULT NOW(),
     finished_at         TIMESTAMPTZ
 );
+
+-- 7. v2 Pro Developer API Tier: Scoped API Keys & Daily Usage Metering (Task 6.4)
+CREATE TABLE IF NOT EXISTS api_keys (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id             UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name                VARCHAR(80) NOT NULL,
+    key_prefix          VARCHAR(24) UNIQUE NOT NULL,  -- Display/lookup prefix e.g. 'arth_live_ab12cd34'
+    key_hash            CHAR(64) UNIQUE NOT NULL,     -- SHA-256 hex digest of full API key secret
+    scopes              TEXT[] NOT NULL DEFAULT '{}', -- e.g. {'screener:read','tickers:read'}
+    rate_limit_per_min  INTEGER NOT NULL DEFAULT 30,
+    daily_quota         INTEGER NOT NULL DEFAULT 500,
+    is_active           BOOLEAN NOT NULL DEFAULT TRUE,
+    last_used_at        TIMESTAMPTZ,
+    expires_at          TIMESTAMPTZ,
+    revoked_at          TIMESTAMPTZ,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_api_keys_user_active
+    ON api_keys (user_id, is_active, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS api_usage_daily (
+    api_key_id          UUID NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE,
+    usage_date          DATE NOT NULL,
+    endpoint_group      VARCHAR(40) NOT NULL,         -- 'screener','tickers','dividends','predict','watchlist','status'
+    request_count       INTEGER NOT NULL DEFAULT 0,
+    error_count         INTEGER NOT NULL DEFAULT 0,
+    rate_limited_count  INTEGER NOT NULL DEFAULT 0,
+    total_latency_ms    DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    last_request_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (api_key_id, usage_date, endpoint_group)
+);
+
+CREATE INDEX IF NOT EXISTS idx_api_usage_daily_date
+    ON api_usage_daily (usage_date DESC, api_key_id);

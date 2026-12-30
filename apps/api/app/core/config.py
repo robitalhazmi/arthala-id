@@ -81,6 +81,55 @@ class ApiSettings(BaseSettings):
         le=200,
         alias="AUTH_RATE_LIMIT_MAX_REQUESTS",
     )
+    # v2 Pro Developer API tier quotas & public IP sliding-window rate limits (Task 6.4).
+    api_public_rate_limit_window_seconds: int = Field(
+        default=60,
+        ge=10,
+        le=3600,
+        alias="API_PUBLIC_RATE_LIMIT_WINDOW_SECONDS",
+    )
+    api_public_rate_limit_max_requests: int = Field(
+        default=60,
+        ge=1,
+        le=10000,
+        alias="API_PUBLIC_RATE_LIMIT_MAX_REQUESTS",
+    )
+    api_free_key_rate_limit_per_min: int = Field(
+        default=30,
+        ge=1,
+        le=1000,
+        alias="API_FREE_KEY_RATE_LIMIT_PER_MIN",
+    )
+    api_free_key_daily_quota: int = Field(
+        default=500,
+        ge=1,
+        le=100000,
+        alias="API_FREE_KEY_DAILY_QUOTA",
+    )
+    api_free_max_active_keys: int = Field(
+        default=1,
+        ge=1,
+        le=10,
+        alias="API_FREE_MAX_ACTIVE_KEYS",
+    )
+    api_pro_key_rate_limit_per_min: int = Field(
+        default=120,
+        ge=1,
+        le=10000,
+        alias="API_PRO_KEY_RATE_LIMIT_PER_MIN",
+    )
+    api_pro_key_daily_quota: int = Field(
+        default=10000,
+        ge=1,
+        le=1000000,
+        alias="API_PRO_KEY_DAILY_QUOTA",
+    )
+    api_pro_max_active_keys: int = Field(
+        default=5,
+        ge=1,
+        le=50,
+        alias="API_PRO_MAX_ACTIVE_KEYS",
+    )
     telegram_bot_username: str = Field(
         default="ArthalaIDBot",
         alias="NEXT_PUBLIC_TELEGRAM_BOT_USERNAME",

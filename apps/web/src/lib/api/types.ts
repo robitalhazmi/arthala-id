@@ -439,3 +439,93 @@ export interface PortfolioRecommendationsResponse {
   recommendations: RecommendedCandidateItem[];
   generated_at_utc: string;
 }
+
+export type DeveloperApiScope =
+  | "screener:read"
+  | "tickers:read"
+  | "dividends:read"
+  | "predict:write"
+  | "watchlist:read"
+  | "watchlist:write";
+
+export interface DeveloperTierLimits {
+  plan_tier: PlanTier;
+  is_pro_active: boolean;
+  max_active_keys: number;
+  active_key_count: number;
+  rate_limit_per_min: number;
+  daily_quota: number;
+  allowed_scopes: DeveloperApiScope[];
+  pro_only_scopes: DeveloperApiScope[];
+}
+
+export interface DeveloperApiKeyCreateRequest {
+  name: string;
+  scopes: DeveloperApiScope[];
+  expires_in_days?: number | null;
+}
+
+export interface DeveloperApiKeyItem {
+  id: string;
+  name: string;
+  key_prefix: string;
+  scopes: DeveloperApiScope[];
+  rate_limit_per_min: number;
+  daily_quota: number;
+  is_active: boolean;
+  requests_today: number;
+  total_requests: number;
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+export interface DeveloperApiKeyCreateResponse {
+  key: DeveloperApiKeyItem;
+  api_key: string;
+  curl_example: string;
+}
+
+export interface DeveloperApiKeyListResponse {
+  tier: DeveloperTierLimits;
+  keys: DeveloperApiKeyItem[];
+}
+
+export interface DeveloperApiKeyRevokeResponse {
+  revoked: boolean;
+  key_id: string;
+}
+
+export interface DeveloperUsageDailyPoint {
+  usage_date: string;
+  request_count: number;
+  error_count: number;
+  rate_limited_count: number;
+  avg_latency_ms: number;
+}
+
+export interface DeveloperUsageEndpointItem {
+  endpoint_group: string;
+  request_count: number;
+  error_count: number;
+  rate_limited_count: number;
+  avg_latency_ms: number;
+}
+
+export interface DeveloperUsageResponse {
+  days: number;
+  plan_tier: PlanTier;
+  is_pro_active: boolean;
+  rate_limit_per_min: number;
+  daily_quota: number;
+  requests_today: number;
+  daily_remaining: number;
+  total_requests_window: number;
+  total_errors_window: number;
+  total_rate_limited_window: number;
+  avg_latency_ms: number;
+  daily: DeveloperUsageDailyPoint[];
+  by_endpoint: DeveloperUsageEndpointItem[];
+  generated_at_utc: string;
+}
