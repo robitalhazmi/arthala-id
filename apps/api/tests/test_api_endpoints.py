@@ -1526,3 +1526,29 @@ def test_api_package_decoupled_from_heavy_batch_pipelines() -> None:
                     assert banned not in stripped, (
                         f"VPS RAM guardrail violation: {py_file.name} imports '{banned}'"
                     )
+
+
+def test_dividends_calendar_and_ticker_detail_expose_v15_dividend_safety(tmp_path: Path) -> None:
+    """Verify ``dividend_safety_tier`` and ``dividend_cut_prob`` serialize on API responses."""
+    client, repo = _build_test_client(tmp_path, with_bundle=False)
+    for row in repo.dividends:
+        if row["ticker"] == "BBCA":
+            row["dividend_safety_tier"] = "SAFE"
+            row["dividend_cut_prob"] = 0.08125
+        elif row["ticker"] == "UNVR":
+            row["dividend_safety_tier"] = "AT_RISK"
+            row["dividend_cut_prob"] = 0.7145
+
+    with client:
+        r_cal = client.get("/v1/dividends/calendar?page_size=20")
+        assert r_cal.status_code == 200
+        cal_items = {item["ticker"]: item for item in r_cal.json()["items"]}
+        assert cal_items["BBCA"]["dividend_safety_tier"] == "SAFE"
+        assert abs(cal_items["BBCA"]["dividend_cut_prob"] - 0.08125) < 1e-6
+
+        r_bbca = client.get("/v1/tickers/BBCA")
+        assert r_bbca.status_code == 200
+        divs = r_bbca.json()["dividends"]
+        assert len(divs) >= 1
+        assert divs[0]["dividend_safety_tier"] == "SAFE"
+        assert abs(divs[0]["dividend_cut_prob"] - 0.08125) < 1e-6

@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
-from apps.worker.worker.anomaly_rules import AlertRuleEngine
+from apps.worker.worker.anomaly_rules import AlertRuleEngine, DividendSafetyAlertPayload
 from apps.worker.worker.config import WorkerSettings
 from apps.worker.worker.db import PostgresWorkerRepository
 from apps.worker.worker.kafka_consumer import (
@@ -807,5 +807,92 @@ def test_postgres_claim_telegram_link_token_validates_before_unbinding() -> None
         assert "telegram_chat_id = NULL" in cur_valid.executed[1][0]
         assert cur_valid.executed[1][1] == (1001, PRO_USER_ID)
         assert "telegram_link_token = NULL" in cur_valid.executed[2][0]
+
+    asyncio.run(_run())
+
+
+def test_v15_dividend_safety_alerts_and_telegram_bot_enrichment() -> None:
+    """Verify v1.5 dividend cut alerts, Kafka dividend enrichment, and /score /watchlist replies."""
+    repo = _FakeWorkerRepository()
+    repo.tickers["BBCA"]["dividend_safety_tier"] = "SAFE"
+    repo.tickers["BBCA"]["dividend_cut_prob"] = 0.072
+    repo.tickers["BBCA"]["latest_payout_ratio_pct"] = 54.0
+    repo.tickers["WSKT"]["dividend_safety_tier"] = "AT_RISK"
+    repo.tickers["WSKT"]["dividend_cut_prob"] = 0.785
+    repo.tickers["WSKT"]["latest_payout_ratio_pct"] = 132.5
+
+    settings = WorkerSettings(APP_ENV="ci", TELEGRAM_BOT_TOKEN="")
+    engine = AlertRuleEngine(dedup_ttl_seconds=3600)
+
+    # 1. SAFE dividend payload does not trigger a cut warning; AT_RISK escalates to CRITICAL
+    safe_payload = DividendSafetyAlertPayload(
+        ticker="BBCA",
+        dividend_safety_tier="SAFE",
+        dividend_cut_prob=0.072,
+    )
+    assert engine.evaluate_dividend_safety(safe_payload) is None
+
+    risk_payload = DividendSafetyAlertPayload(
+        ticker="WSKT",
+        dividend_safety_tier="AT_RISK",
+        dividend_cut_prob=0.785,
+        dividend_per_share=60.0,
+        payout_ratio_pct=132.5,
+        cum_date="2026-04-28",
+        top_reason_en="Stretched payout ratio (132.5%)",
+        top_reason_id="Rasio payout tinggi (132.5%)",
+    )
+    div_alert = engine.evaluate_dividend_safety(risk_payload)
+    assert div_alert is not None
+    assert div_alert.alert_type == "DIVIDEND_ALERT"
+    assert div_alert.severity == "CRITICAL"
+    assert "78.5%" in div_alert.headline_en
+    assert "78.5%" in div_alert.headline_id
+
+    # 2. Kafka dividend disclosure automatically enriches with AT_RISK & escalates to CRITICAL
+    async def _run() -> None:
+        sender = _FakeAlertSender()
+        audit = _FakeAuditPublisher()
+        processor = WorkerEventProcessor(
+            settings=settings,
+            repo=repo,
+            rule_engine=AlertRuleEngine(dedup_ttl_seconds=3600),
+            sender=sender,
+            audit_publisher=audit,
+        )
+        disc_record = IncomingKafkaRecord(
+            topic=settings.kafka_topic_disclosures,
+            partition=0,
+            offset=99,
+            key=b"WSKT",
+            value=json.dumps(
+                {
+                    "ticker": "WSKT",
+                    "title": "Jadwal Pembagian Dividen Tunai Tahun Buku 2025",
+                    "category": "DIVIDEND",
+                    "published_at": "2026-04-15T09:00:00Z",
+                }
+            ).encode("utf-8"),
+        )
+        outcome = await processor.process_record(disc_record)
+        assert outcome.status == "processed"
+        assert outcome.realtime_sent >= 1
+        sent_texts = [text for _, text in sender.sent]
+        assert any(
+            "[CRITICAL]" in txt and "AT_RISK" in txt and "78.5%" in txt for txt in sent_texts
+        )
+
+        # 3. @ArthalaIDBot /score & /watchlist surface v1.5 dividend safety for FREE & PRO
+        bot = TelegramCommandService(settings=settings, repo=repo)
+        pro_score = await bot.handle_score(chat_id=1001, args=["WSKT"])
+        assert "AT_RISK" in pro_score
+        assert "78.5%" in pro_score
+
+        free_score = await bot.handle_score(chat_id=2002, args=["BBCA"])
+        assert "SAFE" in free_score
+        assert "7.2%" not in free_score  # Exact probability remains PRO-gated
+
+        pro_wl = await bot.handle_watchlist(chat_id=1001)
+        assert "Div: [SAFE]" in pro_wl or "Div: [AT_RISK]" in pro_wl
 
     asyncio.run(_run())

@@ -75,6 +75,44 @@ class PostgresWorkerRepository:
             min_size=self._settings.db_pool_min_size,
             max_size=self._settings.db_pool_max_size,
         )
+        await self._ensure_dividend_cut_prob_column()
+
+    async def _ensure_dividend_cut_prob_column(self) -> None:
+        """Idempotently ensure additive ``fct_dividend_calendar.dividend_cut_prob``."""
+        if self._pool is None:
+            return
+        try:
+            async with self._pool.connection() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(
+                        """
+                        SELECT 1 AS ok
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = 'fct_dividend_calendar'
+                          AND column_name = 'dividend_cut_prob';
+                        """
+                    )
+                    if await cur.fetchone() is not None:
+                        return
+                    await cur.execute(
+                        """
+                        SELECT 1 AS ok
+                        FROM information_schema.tables
+                        WHERE table_schema = 'public'
+                          AND table_name = 'fct_dividend_calendar';
+                        """
+                    )
+                    if await cur.fetchone() is None:
+                        return
+                    await cur.execute(
+                        "ALTER TABLE fct_dividend_calendar "
+                        "ADD COLUMN IF NOT EXISTS dividend_cut_prob NUMERIC(6, 5);"
+                    )
+                await conn.commit()
+            logger.info("worker.dividend_cut_prob_column_ensured")
+        except Exception as exc:
+            logger.warning("worker.dividend_cut_prob_column_check_failed", error=str(exc))
 
     async def close(self) -> None:
         if self._pool is not None:
@@ -201,10 +239,21 @@ class PostgresWorkerRepository:
                 m.daily_change_pct,
                 m.dividend_yield_pct,
                 m.distress_prob,
-                m.risk_tier
+                m.risk_tier,
+                div.dividend_safety_tier,
+                div.dividend_cut_prob
             FROM watchlists w
             INNER JOIN dim_tickers d ON d.ticker = w.ticker
             LEFT JOIN mart_screener_latest m ON m.ticker = w.ticker
+            LEFT JOIN LATERAL (
+                SELECT
+                    dividend_safety_tier,
+                    dividend_cut_prob
+                FROM fct_dividend_calendar
+                WHERE ticker = w.ticker
+                ORDER BY cum_date DESC
+                LIMIT 1
+            ) div ON TRUE
             WHERE w.user_id = %s::uuid
             ORDER BY w.ticker ASC;
         """
@@ -234,9 +283,26 @@ class PostgresWorkerRepository:
                 m.risk_tier,
                 m.shap_top3_en,
                 m.shap_top3_id,
-                m.model_version
+                m.model_version,
+                div.latest_dividend_per_share,
+                div.latest_dividend_cum_date,
+                div.latest_payout_ratio_pct,
+                div.dividend_safety_tier,
+                div.dividend_cut_prob
             FROM dim_tickers d
             LEFT JOIN mart_screener_latest m ON m.ticker = d.ticker
+            LEFT JOIN LATERAL (
+                SELECT
+                    dividend_per_share AS latest_dividend_per_share,
+                    cum_date AS latest_dividend_cum_date,
+                    payout_ratio_pct AS latest_payout_ratio_pct,
+                    dividend_safety_tier,
+                    dividend_cut_prob
+                FROM fct_dividend_calendar
+                WHERE ticker = d.ticker
+                ORDER BY cum_date DESC
+                LIMIT 1
+            ) div ON TRUE
             WHERE d.ticker = %s;
         """
         async with pool.connection() as conn, conn.cursor() as cur:

@@ -34,6 +34,9 @@ def _prepare_local_lakehouse_dirs(root: Path) -> None:
         (root / "gold" / "feat_distress_anomaly" / f"fiscal_year={yr}").mkdir(
             parents=True, exist_ok=True
         )
+        (root / "gold" / "feat_dividend_safety" / f"fiscal_year={yr}").mkdir(
+            parents=True, exist_ok=True
+        )
         for mo in ("03", "04", "07", "10", "11"):
             (root / "silver" / "fct_daily_prices" / f"year={yr}" / f"month={mo}").mkdir(
                 parents=True, exist_ok=True

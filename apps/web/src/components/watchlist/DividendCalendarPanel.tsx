@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CalendarDays, RefreshCw, Search, WifiOff } from "lucide-react";
 
 import { RiskTierBadge } from "@/components/screener/RiskTierBadge";
+import { DividendSafetyBadge } from "@/components/watchlist/DividendSafetyBadge";
 import { arthalaApi, type DividendCalendarItem } from "@/lib/api";
 import { formatDate, formatIdr, formatPercent } from "@/lib/format";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
@@ -267,6 +268,9 @@ export function DividendCalendarPanel({ watchedTickers }: DividendCalendarPanelP
                   <th className="px-3 py-2.5 text-right">
                     {t.watchlistPage.calendar.columns.payoutRatio}
                   </th>
+                  <th className="px-3 py-2.5 text-right">
+                    {t.watchlistPage.calendar.columns.safety}
+                  </th>
                   <th className="py-2.5 pl-3 text-right">
                     {t.watchlistPage.calendar.columns.risk}
                   </th>
@@ -307,6 +311,12 @@ export function DividendCalendarPanel({ watchedTickers }: DividendCalendarPanelP
                     <td className="px-3 py-3 text-right font-mono text-slate-300 whitespace-nowrap tabular-nums">
                       {formatPercent(row.payout_ratio_pct, locale, { decimals: 1 })}
                     </td>
+                    <td className="px-3 py-3 text-right whitespace-nowrap">
+                      <DividendSafetyBadge
+                        tier={row.dividend_safety_tier}
+                        cutProb={row.dividend_cut_prob}
+                      />
+                    </td>
                     <td className="py-3 pl-3 text-right whitespace-nowrap">
                       <RiskTierBadge tier={row.risk_tier} />
                     </td>
@@ -331,6 +341,11 @@ export function DividendCalendarPanel({ watchedTickers }: DividendCalendarPanelP
                         {row.ticker}
                       </span>
                       {renderCountdown(row.cum_date)}
+                      <DividendSafetyBadge
+                        tier={row.dividend_safety_tier}
+                        cutProb={row.dividend_cut_prob}
+                        compact
+                      />
                       <RiskTierBadge tier={row.risk_tier} />
                     </div>
                     <p className="mt-1 truncate text-xs text-slate-400">{row.company_name}</p>

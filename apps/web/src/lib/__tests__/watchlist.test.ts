@@ -17,6 +17,8 @@ import {
   FREE_WATCHLIST_LIMIT,
   hydrateWatchlistItemsWithScreener,
 } from "@/lib/watchlist/session";
+import enMessages from "@/messages/en.json";
+import idMessages from "@/messages/id.json";
 
 const LIVE_BBCA_SCREENER: ScreenerItem = {
   ticker: "BBCA",
@@ -277,7 +279,8 @@ describe("IDX dividend cum-date calendar helpers", () => {
         recording_date: "2026-12-15",
         payment_date: "2027-01-01",
         payout_ratio_pct: 40.7,
-        dividend_safety_tier: "WATCH",
+        dividend_safety_tier: "AT_RISK",
+        dividend_cut_prob: 0.682,
         close_price: 1890,
         dividend_yield_pct: 5.8,
         risk_tier: "WATCH",
@@ -304,5 +307,19 @@ describe("IDX dividend cum-date calendar helpers", () => {
       referenceDate: ref,
     });
     expect(searched.map((r) => r.ticker)).toEqual(["UNVR"]);
+    expect(searched[0]?.dividend_safety_tier).toBe("AT_RISK");
+    expect(searched[0]?.dividend_cut_prob).toBeCloseTo(0.682, 3);
+  });
+
+  it("provides bilingual EN and ID labels for v1.5 dividend safety tiers", () => {
+    for (const dict of [enMessages, idMessages]) {
+      expect(dict.common.dividendSafety.SAFE).toBeTruthy();
+      expect(dict.common.dividendSafety.WATCH).toBeTruthy();
+      expect(dict.common.dividendSafety.AT_RISK).toBeTruthy();
+      expect(dict.common.dividendSafety.pending).toBeTruthy();
+      expect(dict.common.dividendSafety.cutProb).toContain("{pct}");
+      expect(dict.watchlistPage.calendar.columns.safety).toBeTruthy();
+      expect(dict.tickerPage.dividends.columns.safety).toBeTruthy();
+    }
   });
 });

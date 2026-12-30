@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from apps.api.app.ml.shap_mapper import ShapDriverExplanation
 
 RiskTier = Literal["SAFE", "WATCH", "HIGH_RISK"]
+DividendSafetyTier = Literal["SAFE", "WATCH", "AT_RISK"]
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -148,7 +149,8 @@ class DividendItem(BaseModel):
     recording_date: date | None = None
     payment_date: date | None = None
     payout_ratio_pct: float | None = None
-    dividend_safety_tier: str | None = None
+    dividend_safety_tier: DividendSafetyTier | None = None
+    dividend_cut_prob: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class TickerDetailResponse(BaseModel):
@@ -344,7 +346,8 @@ class DividendCalendarItem(BaseModel):
     recording_date: date | None = None
     payment_date: date | None = None
     payout_ratio_pct: float | None = None
-    dividend_safety_tier: str | None = None
+    dividend_safety_tier: DividendSafetyTier | None = None
+    dividend_cut_prob: float | None = Field(default=None, ge=0.0, le=1.0)
     close_price: float | None = None
     dividend_yield_pct: float | None = None
     risk_tier: RiskTier | None = None

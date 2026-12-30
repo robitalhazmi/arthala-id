@@ -85,10 +85,14 @@ CREATE TABLE IF NOT EXISTS fct_dividend_calendar (
     recording_date       DATE,
     payment_date         DATE,
     payout_ratio_pct     NUMERIC(10, 4),
-    dividend_safety_tier VARCHAR(20),            -- Populated in v1.5
+    dividend_safety_tier VARCHAR(20),            -- Populated in v1.5 ('SAFE', 'WATCH', 'AT_RISK')
+    dividend_cut_prob    NUMERIC(6, 5),          -- Populated in v1.5 (P(>25% DPS cut next FY))
     UNIQUE (ticker, cum_date, dividend_per_share)
 );
 CREATE INDEX IF NOT EXISTS idx_div_cum_date ON fct_dividend_calendar (cum_date DESC);
+
+-- Additive idempotent column migration for existing databases deployed before v1.5 dividend safety.
+ALTER TABLE fct_dividend_calendar ADD COLUMN IF NOT EXISTS dividend_cut_prob NUMERIC(6, 5);
 
 -- 5. Users, Auth, Telegram Linking & Mayar QRIS Subscriptions
 CREATE TABLE IF NOT EXISTS users (

@@ -446,6 +446,9 @@ class WorkerEventProcessor:
 
             disc = disc.model_copy(update={"ticker": normalize_ticker_symbol(disc.ticker)})
             alert = self._rules.evaluate_disclosure(disc)
+            if alert.category == "DIVIDEND":
+                score_row = await self._repo.get_ticker_score(disc.ticker)
+                alert = self._rules.enrich_dividend_alert(alert, score_row)
             WORKER_KAFKA_MESSAGES_TOTAL.labels(topic=record.topic, outcome="ok").inc()
             return await self._fan_out_alert(alert)
 

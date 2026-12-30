@@ -206,10 +206,14 @@ class TelegramCommandService:
             chg = item.get("daily_change_pct")
             div_y = item.get("dividend_yield_pct")
             tier = str(item.get("risk_tier") or "N/A")
+            div_tier = str(item.get("dividend_safety_tier") or "").strip().upper()
             price_str = f"Rp{float(price):,.0f}" if price is not None else "N/A"
             chg_str = f"{float(chg):+.2f}%" if chg is not None else "0.00%"
             div_str = f"{float(div_y):.2f}%" if div_y is not None else "-"
-            lines.append(f"- {tkr}: {price_str} ({chg_str}) | Yield {div_str} | [{tier}]")
+            div_safety_suffix = f" | Div: [{div_tier}]" if div_tier else ""
+            lines.append(
+                f"- {tkr}: {price_str} ({chg_str}) | Yield {div_str} | [{tier}]{div_safety_suffix}"
+            )
 
         return "\n".join(lines)
 
@@ -248,22 +252,27 @@ class TelegramCommandService:
 
         notations = [str(n) for n in (row.get("special_notations") or [])]
         notations_txt = f" | Notasi Khusus: {', '.join(notations)}" if notations else ""
+        div_safety_tier = str(row.get("dividend_safety_tier") or "").strip().upper()
+        div_cut_prob = row.get("dividend_cut_prob")
 
         if not pro_active:
+            div_line_id = f"\nKeamanan Dividen: [{div_safety_tier}]" if div_safety_tier else ""
+            div_line_en = f"\nDividend Safety: [{div_safety_tier}]" if div_safety_tier else ""
             if lang == "id":
                 return (
                     f"{ticker} — {company}\n"
-                    f"Tingkat Risiko: [{risk_tier}]{notations_txt}\n"
+                    f"Tingkat Risiko: [{risk_tier}]{notations_txt}{div_line_id}\n"
                     f"{val_line}\n\n"
                     "Upgrade ke Arthala ID Pro (Rp39.000/bln) untuk melihat probabilitas "
-                    "distress pasti & 3 faktor utama SHAP (EN/ID)."
+                    "distress pasti, probabilitas pangkas dividen >25% & "
+                    "3 faktor utama SHAP (EN/ID)."
                 )
             return (
                 f"{ticker} — {company}\n"
-                f"Risk Tier: [{risk_tier}]{notations_txt}\n"
+                f"Risk Tier: [{risk_tier}]{notations_txt}{div_line_en}\n"
                 f"{val_line}\n\n"
-                "Upgrade to Arthala ID Pro (Rp39.000/mo) to unlock exact distress probability "
-                "& Top-3 SHAP risk explanations."
+                "Upgrade to Arthala ID Pro (Rp39.000/mo) to unlock exact distress probability, "
+                ">25% dividend cut probability & Top-3 SHAP risk explanations."
             )
 
         prob = row.get("distress_prob")
@@ -288,6 +297,13 @@ class TelegramCommandService:
                 f"Model: {model_ver}"
             ),
         ]
+        if div_safety_tier:
+            cut_str = f" ({float(div_cut_prob) * 100.0:.1f}%)" if div_cut_prob is not None else ""
+            lines.append(
+                f"Keamanan Dividen (v1.5): [{div_safety_tier}] Prob. Pangkas >25%{cut_str}"
+                if lang == "id"
+                else f"Dividend Safety (v1.5): [{div_safety_tier}] Cut >25% Prob{cut_str}"
+            )
         if drivers:
             lines.append("Top-3 Faktor SHAP:" if lang == "id" else "Top-3 SHAP Drivers:")
             for idx, drv in enumerate(drivers[:3], start=1):

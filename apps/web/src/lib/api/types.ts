@@ -4,6 +4,8 @@
 
 export type RiskTier = "SAFE" | "WATCH" | "HIGH_RISK";
 
+export type DividendSafetyTier = "SAFE" | "WATCH" | "AT_RISK";
+
 export type PlanTier = "FREE" | "PRO";
 
 export type SortDirection = "asc" | "desc";
@@ -172,7 +174,8 @@ export interface DividendItem {
   recording_date: string | null;
   payment_date: string | null;
   payout_ratio_pct: number | null;
-  dividend_safety_tier: string | null;
+  dividend_safety_tier: DividendSafetyTier | null;
+  dividend_cut_prob?: number | null;
 }
 
 export interface TickerDetailResponse {
@@ -326,7 +329,8 @@ export interface DividendCalendarItem {
   recording_date: string | null;
   payment_date: string | null;
   payout_ratio_pct: number | null;
-  dividend_safety_tier: string | null;
+  dividend_safety_tier: DividendSafetyTier | null;
+  dividend_cut_prob?: number | null;
   close_price: number | null;
   dividend_yield_pct: number | null;
   risk_tier: RiskTier | null;

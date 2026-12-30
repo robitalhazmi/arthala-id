@@ -71,6 +71,7 @@ def test_etl_daily_workflow_schedule_dispatch_and_wap_stages() -> None:
     idx_dbt_test = joined.find("dbt test --target prod")
     idx_neon_sync = joined.find("python -m pipelines.ingestion.sync_neon")
     idx_ml_score = joined.find("python -m pipelines.ml.score")
+    idx_div_score = joined.find("python -m pipelines.ml.dividend_safety")
 
     assert idx_bronze != -1
     assert "--ohlcv-lookback-days" in joined
@@ -78,6 +79,7 @@ def test_etl_daily_workflow_schedule_dispatch_and_wap_stages() -> None:
     assert idx_dbt_test > idx_dbt_run
     assert idx_neon_sync > idx_dbt_test
     assert idx_ml_score > idx_neon_sync
+    assert idx_div_score > idx_ml_score
     assert "--group ml" in joined
     assert "--allow-missing-model" in joined
 
@@ -160,12 +162,14 @@ def test_ml_retrain_workflow_triggers_security_and_mlops_stages() -> None:
     idx_train = joined.find("python -m pipelines.ml.train")
     idx_promote = joined.find("python -m pipelines.ml.promote")
     idx_score = joined.find("python -m pipelines.ml.score")
+    idx_dividend = joined.find("python -m pipelines.ml.dividend_safety")
 
     assert idx_monitor != -1
     assert idx_labels > idx_monitor
     assert idx_train > idx_labels
     assert idx_promote > idx_train
     assert idx_score > idx_promote
+    assert idx_dividend > idx_score
     assert "--open-github-issue" in joined
     assert "--publish-bundle-s3" in joined
     assert "--upload-bundle-s3" in joined

@@ -63,6 +63,7 @@ jobs:
       MLFLOW_ARTIFACT_ROOT: s3://${{ secrets.R2_BUCKET }}/mlflow-artifacts
       MLFLOW_S3_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
       MLFLOW_MODEL_NAME: arthala-distress-lgbm
+      MLFLOW_DIVIDEND_MODEL_NAME: arthala-dividend-lgbm
       ETL_MODE: ${{ inputs.mode || 'auto' }}
       ETL_TICKERS: ${{ inputs.tickers || 'BBCA,BBRI,BMRI,BBNI,ASII,TLKM,UNVR,WSKT' }}
       ETL_OHLCV_LOOKBACK_DAYS: ${{ inputs.ohlcv_lookback_days || '10' }}
@@ -120,6 +121,16 @@ jobs:
       - name: "Stage 4 — Daily Batch ML Scoring & Bilingual SHAP Update (Neon)"
         run: |
           uv run python -m pipelines.ml.score \
+            --env prod \
+            --source auto \
+            --model-source auto \
+            --write-predictions-s3 \
+            --allow-missing-model
+
+      - name: "Stage 5 — Daily Batch v1.5 Dividend Sustainability Scoring (Neon)"
+        run: |
+          uv run python -m pipelines.ml.dividend_safety \
+            --action score \
             --env prod \
             --source auto \
             --model-source auto \
