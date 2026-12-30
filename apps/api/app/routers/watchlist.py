@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from apps.api.app.core.config import ApiSettings
 from apps.api.app.core.db import ApiRepositoryProtocol, normalize_ticker_symbol
@@ -13,7 +13,10 @@ from apps.api.app.core.security import (
     generate_telegram_link_token,
     get_current_user,
 )
+from apps.api.app.ml.recommender import build_portfolio_recommendations_from_repo
 from apps.api.app.schemas.api import (
+    PortfolioRecommendationsResponse,
+    RiskProfile,
     RiskTier,
     TelegramLinkResponse,
     WatchlistDeleteResponse,
@@ -74,6 +77,26 @@ async def get_user_watchlist(
         watchlist_limit=current_user.watchlist_limit,
         telegram_connected=current_user.telegram_chat_id is not None,
         items=[_row_to_item(r) for r in rows],
+    )
+
+
+@router.get("/recommendations", response_model=PortfolioRecommendationsResponse)
+async def get_watchlist_recommendations(
+    request: Request,
+    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    risk_profile: Annotated[RiskProfile, Query()] = "BALANCED",
+    limit: Annotated[int, Query(ge=1, le=20)] = 5,
+) -> PortfolioRecommendationsResponse:
+    """Analyze synced watchlist sector concentration & recommend diversifying IDX candidates."""
+    repo: ApiRepositoryProtocol = request.app.state.repo
+    watched_rows = await repo.get_watchlist(current_user.id)
+    watched_tickers = [str(row["ticker"]) for row in watched_rows if row.get("ticker")]
+    return await build_portfolio_recommendations_from_repo(
+        repo,
+        watched_tickers=watched_tickers,
+        risk_profile=risk_profile,
+        limit=limit,
+        source="watchlist" if watched_tickers else "cold_start",
     )
 
 

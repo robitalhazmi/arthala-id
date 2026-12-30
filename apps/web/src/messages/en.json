@@ -372,6 +372,52 @@
         "risk": "ML Risk"
       }
     },
+    "recommender": {
+      "eyebrow": "v2 Portfolio Intelligence & Cosine Ranking",
+      "title": "Portfolio Risk & Diversification Recommender",
+      "subtitle": "Analyzes your watchlist sector concentration (HHI) and ML risk profile to rank diversifying IDX dividend & value candidates.",
+      "profiles": {
+        "BALANCED": "Balanced",
+        "CONSERVATIVE": "Conservative",
+        "INCOME": "Dividend Income",
+        "GROWTH": "Value & Growth"
+      },
+      "concentration": {
+        "EMPTY": "Cold Start",
+        "WELL_DIVERSIFIED": "Well Diversified",
+        "MODERATE": "Moderate Concentration",
+        "HIGH": "High Concentration"
+      },
+      "metrics": {
+        "diversificationScore": "Diversification Score",
+        "hhiIndex": "Sector HHI",
+        "avgYield": "Avg Yield",
+        "avgDistress": "Avg Distress Risk",
+        "avgRoe": "Avg ROE",
+        "sectorExposure": "Watchlist Sector Exposure",
+        "analyzedTickers": "{count} watched tickers analyzed",
+        "coldStartLabel": "Exploring full IDX universe"
+      },
+      "candidate": {
+        "matchScore": "{score}% Match",
+        "newSector": "+ New Sector",
+        "hhiReduction": "HHI -{delta}",
+        "cosineLabel": "Cosine {score}",
+        "price": "Price",
+        "yield": "Yield",
+        "per": "PER",
+        "pbv": "PBV",
+        "roe": "ROE",
+        "addToWatchlist": "Add to Watchlist",
+        "inWatchlist": "In Watchlist",
+        "signInToSave": "Sign in above to save"
+      },
+      "loadingBody": "Computing portfolio concentration and diversifying IDX candidates from arthala-api...",
+      "unavailableTitle": "Unable to load portfolio recommendations",
+      "unavailableBody": "Could not reach arthala-api to analyze your watchlist concentration. Check your connection and retry.",
+      "emptyTitle": "No additional diversifying candidates",
+      "emptyBody": "All healthy non-FCA issuers in the current IDX universe are already in your watchlist."
+    },
     "freeTierTitle": "Free Tier",
     "freeTierPrice": "Rp0 / month",
     "freeTierFeatures": [

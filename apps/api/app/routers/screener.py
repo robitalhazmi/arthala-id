@@ -9,7 +9,14 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Query, Request
 
 from apps.api.app.core.db import ApiRepositoryProtocol
-from apps.api.app.schemas.api import RiskTier, ScreenerItem, ScreenerResponse
+from apps.api.app.ml.recommender import build_portfolio_recommendations_from_repo
+from apps.api.app.schemas.api import (
+    PortfolioRecommendationsResponse,
+    RiskProfile,
+    RiskTier,
+    ScreenerItem,
+    ScreenerResponse,
+)
 
 router = APIRouter(prefix="/v1", tags=["screener"])
 
@@ -141,4 +148,29 @@ async def list_screener(
         sectors=sectors,
         as_of_date=latest_date,
         model_version=active_version,
+    )
+
+
+@router.get("/screener/recommendations", response_model=PortfolioRecommendationsResponse)
+async def get_screener_recommendations(
+    request: Request,
+    tickers: Annotated[
+        str | None,
+        Query(
+            max_length=256,
+            description="Optional comma-separated watched IDX tickers (e.g. BBCA,BBRI,BMRI)",
+        ),
+    ] = None,
+    risk_profile: Annotated[RiskProfile, Query()] = "BALANCED",
+    limit: Annotated[int, Query(ge=1, le=20)] = 5,
+) -> PortfolioRecommendationsResponse:
+    """Analyze a custom ticker basket (or cold start) & recommend diversifying IDX candidates."""
+    repo: ApiRepositoryProtocol = request.app.state.repo
+    parsed_tickers = [t.strip() for t in (tickers or "").split(",") if t.strip()][:25]
+    return await build_portfolio_recommendations_from_repo(
+        repo,
+        watched_tickers=parsed_tickers,
+        risk_profile=risk_profile,
+        limit=limit,
+        source="custom_tickers" if parsed_tickers else "cold_start",
     )

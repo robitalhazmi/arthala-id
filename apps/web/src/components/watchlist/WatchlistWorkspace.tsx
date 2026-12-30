@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, LogOut, RefreshCw, UserCheck, WifiOff } from "lucide-react";
 
 import { DividendCalendarPanel } from "@/components/watchlist/DividendCalendarPanel";
+import { PortfolioRecommenderPanel } from "@/components/watchlist/PortfolioRecommenderPanel";
 import { ProUpgradeCard } from "@/components/watchlist/ProUpgradeCard";
 import { TelegramConnectCard } from "@/components/watchlist/TelegramConnectCard";
 import { WatchlistManager } from "@/components/watchlist/WatchlistManager";
@@ -518,6 +519,15 @@ export function WatchlistWorkspace() {
           </div>
         </div>
       )}
+
+      {/* v2 Personalized Portfolio Risk & Diversification Recommender */}
+      <PortfolioRecommenderPanel
+        accessToken={isLiveMode && session?.accessToken ? session.accessToken : null}
+        watchedTickers={watchedTickers}
+        canAddToWatchlist={Boolean(effectiveSession) && (!isJwtSession || isLiveMode)}
+        busy={busy}
+        onAddTicker={handleAddTicker}
+      />
 
       {/* Upcoming IDX Dividend Cum-Date Calendar (always visible for SEO & investors) */}
       <DividendCalendarPanel watchedTickers={watchedTickers} />

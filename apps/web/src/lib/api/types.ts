@@ -6,6 +6,12 @@ export type RiskTier = "SAFE" | "WATCH" | "HIGH_RISK";
 
 export type DividendSafetyTier = "SAFE" | "WATCH" | "AT_RISK";
 
+export type RiskProfile = "CONSERVATIVE" | "BALANCED" | "INCOME" | "GROWTH";
+
+export type ConcentrationTier = "EMPTY" | "WELL_DIVERSIFIED" | "MODERATE" | "HIGH";
+
+export type RecommendationSource = "watchlist" | "custom_tickers" | "cold_start";
+
 export type PlanTier = "FREE" | "PRO";
 
 export type SortDirection = "asc" | "desc";
@@ -370,4 +376,66 @@ export interface SystemStatusResponse {
   last_drift_check_at: string | null;
   total_rows_quarantined_recent: number;
   pipelines: PipelineRunStatusItem[];
+}
+
+export interface SectorExposureItem {
+  sector: string;
+  count: number;
+  weight_pct: number;
+  tickers: string[];
+}
+
+export interface PortfolioRiskProfile {
+  watched_count: number;
+  sector_count: number;
+  hhi_index: number;
+  diversification_score: number;
+  concentration_tier: ConcentrationTier;
+  dominant_sector: string | null;
+  dominant_sector_weight_pct: number;
+  avg_distress_prob: number | null;
+  avg_dividend_yield_pct: number | null;
+  avg_roe_pct: number | null;
+  avg_per_ttm: number | null;
+  avg_pbv: number | null;
+  risk_tier_counts: Record<string, number>;
+  sector_breakdown: SectorExposureItem[];
+  summary_en: string;
+  summary_id: string;
+}
+
+export interface RecommendedCandidateItem {
+  ticker: string;
+  company_name: string;
+  sector: string | null;
+  sub_sector: string | null;
+  close_price: number | null;
+  daily_change_pct: number | null;
+  per_ttm: number | null;
+  pbv: number | null;
+  roe_pct: number | null;
+  dividend_yield_pct: number | null;
+  altman_z_score: number | null;
+  distress_prob: number | null;
+  risk_tier: RiskTier | null;
+  dividend_safety_tier: DividendSafetyTier | null;
+  dividend_cut_prob: number | null;
+  match_score: number;
+  cosine_similarity: number;
+  diversification_gain: number;
+  projected_hhi: number;
+  projected_hhi_delta: number;
+  diversifies_sector: boolean;
+  reasons_en: string[];
+  reasons_id: string[];
+}
+
+export interface PortfolioRecommendationsResponse {
+  risk_profile: RiskProfile;
+  source: RecommendationSource;
+  analyzed_tickers: string[];
+  universe_size: number;
+  portfolio_profile: PortfolioRiskProfile;
+  recommendations: RecommendedCandidateItem[];
+  generated_at_utc: string;
 }

@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { ArthalaApiClient } from "@/lib/api/client";
 import type {
   AuthTokenResponse,
   DividendCalendarItem,
+  PortfolioRecommendationsResponse,
   ScreenerItem,
   TickerDetailResponse,
 } from "@/lib/api/types";
@@ -320,6 +322,117 @@ describe("IDX dividend cum-date calendar helpers", () => {
       expect(dict.common.dividendSafety.cutProb).toContain("{pct}");
       expect(dict.watchlistPage.calendar.columns.safety).toBeTruthy();
       expect(dict.tickerPage.dividends.columns.safety).toBeTruthy();
+    }
+  });
+});
+
+describe("v2 portfolio risk & diversification recommender client and i18n", () => {
+  const MOCK_REC_RESPONSE: PortfolioRecommendationsResponse = {
+    risk_profile: "INCOME",
+    source: "watchlist",
+    analyzed_tickers: ["BBCA", "BBRI"],
+    universe_size: 8,
+    portfolio_profile: {
+      watched_count: 2,
+      sector_count: 1,
+      hhi_index: 1.0,
+      diversification_score: 29.8,
+      concentration_tier: "HIGH",
+      dominant_sector: "Financials",
+      dominant_sector_weight_pct: 100,
+      avg_distress_prob: 0.008,
+      avg_dividend_yield_pct: 6.4,
+      avg_roe_pct: 20.0,
+      avg_per_ttm: 10.3,
+      avg_pbv: 2.1,
+      risk_tier_counts: { SAFE: 2, WATCH: 0, HIGH_RISK: 0 },
+      sector_breakdown: [
+        { sector: "Financials", count: 2, weight_pct: 100, tickers: ["BBCA", "BBRI"] },
+      ],
+      summary_en: "High Financials concentration (100%).",
+      summary_id: "Konsentrasi sektor Financials tinggi (100%).",
+    },
+    recommendations: [
+      {
+        ticker: "ASII",
+        company_name: "PT Astra International Tbk",
+        sector: "Industrials",
+        sub_sector: "Conglomerates",
+        close_price: 5550,
+        daily_change_pct: 0.8,
+        per_ttm: 7.8,
+        pbv: 1.05,
+        roe_pct: 15.2,
+        dividend_yield_pct: 7.0,
+        altman_z_score: 5.8,
+        distress_prob: 0.008,
+        risk_tier: "SAFE",
+        dividend_safety_tier: "SAFE",
+        dividend_cut_prob: 0.007,
+        match_score: 91.2,
+        cosine_similarity: 0.985,
+        diversification_gain: 1.0,
+        projected_hhi: 0.5556,
+        projected_hhi_delta: 0.4444,
+        diversifies_sector: true,
+        reasons_en: ["Adds Industrials exposure outside Financials"],
+        reasons_id: ["Menambah diversifikasi sektor Industrials di luar Financials"],
+      },
+    ],
+    generated_at_utc: "2026-12-30T08:00:00Z",
+  };
+
+  it("calls authenticated watchlist and public screener recommendation endpoints cleanly", async () => {
+    const fetchMock = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify(MOCK_REC_RESPONSE), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    const client = new ArthalaApiClient({
+      baseUrl: "https://arthala-api.example.com",
+      fetchImpl: fetchMock,
+    });
+
+    const authRes = await client.getWatchlistRecommendations("jwt-tok", {
+      risk_profile: "INCOME",
+      limit: 5,
+    });
+    expect(authRes.recommendations[0]?.ticker).toBe("ASII");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://arthala-api.example.com/v1/watchlist/recommendations?risk_profile=INCOME&limit=5",
+      expect.objectContaining({ method: "GET" }),
+    );
+    const firstCallInit = fetchMock.mock.calls[0]?.[1];
+    const authHeaders = firstCallInit?.headers as Headers;
+    expect(authHeaders.get("Authorization")).toBe("Bearer jwt-tok");
+
+    await client.getScreenerRecommendations({
+      tickers: ["bbca.jk", "BBRI"],
+      risk_profile: "BALANCED",
+      limit: 6,
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "https://arthala-api.example.com/v1/screener/recommendations?tickers=BBCA%2CBBRI&risk_profile=BALANCED&limit=6",
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
+  it("provides complete bilingual EN and ID copy for v2 portfolio recommender", () => {
+    for (const dict of [enMessages, idMessages]) {
+      const rec = dict.watchlistPage.recommender;
+      expect(rec.title).toBeTruthy();
+      expect(rec.profiles.BALANCED).toBeTruthy();
+      expect(rec.profiles.CONSERVATIVE).toBeTruthy();
+      expect(rec.profiles.INCOME).toBeTruthy();
+      expect(rec.profiles.GROWTH).toBeTruthy();
+      expect(rec.concentration.EMPTY).toBeTruthy();
+      expect(rec.concentration.WELL_DIVERSIFIED).toBeTruthy();
+      expect(rec.concentration.MODERATE).toBeTruthy();
+      expect(rec.concentration.HIGH).toBeTruthy();
+      expect(rec.candidate.matchScore).toContain("{score}");
+      expect(rec.candidate.hhiReduction).toContain("{delta}");
     }
   });
 });
