@@ -271,16 +271,26 @@ def extract_client_ip(request: Request) -> str:
     return "unknown"
 
 
-async def get_current_user(
+async def get_current_jwt_user(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
 ) -> AuthenticatedUser:
-    """Authenticate Bearer JWT and resolve the active user record from Neon Postgres."""
+    """Strictly require an HS256 Bearer JWT session (rejects scoped Developer API keys)."""
+    if request.headers.get("x-api-key", "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Developer API key management requires a user JWT session, not an API key",
+        )
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing or invalid Bearer authentication token",
             headers={"WWW-Authenticate": "Bearer"},
+        )
+    if credentials.credentials.strip().startswith("arth_live_"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Developer API key management requires a user JWT session, not an API key",
         )
 
     settings: ApiSettings = request.app.state.settings
@@ -322,3 +332,14 @@ async def get_current_user(
         plan_tier=tier,
         pro_expires_at=user_row.get("pro_expires_at"),
     )
+
+
+async def get_current_user(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
+) -> AuthenticatedUser:
+    """Authenticate either a scoped Developer API key or an HS256 Bearer JWT session."""
+    api_key_user: AuthenticatedUser | None = getattr(request.state, "api_key_user", None)
+    if api_key_user is not None:
+        return api_key_user
+    return await get_current_jwt_user(request, credentials)

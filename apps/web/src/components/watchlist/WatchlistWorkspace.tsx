@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, LogOut, RefreshCw, UserCheck, WifiOff } from "lucide-react";
 
+import { DeveloperApiPanel } from "@/components/watchlist/DeveloperApiPanel";
 import { DividendCalendarPanel } from "@/components/watchlist/DividendCalendarPanel";
 import { PortfolioRecommenderPanel } from "@/components/watchlist/PortfolioRecommenderPanel";
 import { ProUpgradeCard } from "@/components/watchlist/ProUpgradeCard";
@@ -531,6 +532,12 @@ export function WatchlistWorkspace() {
 
       {/* Upcoming IDX Dividend Cum-Date Calendar (always visible for SEO & investors) */}
       <DividendCalendarPanel watchedTickers={watchedTickers} />
+
+      {/* v2 Pro Developer API Tier: Scoped API Keys, Rate Limits & Usage Metering */}
+      <DeveloperApiPanel
+        key={isJwtSession && session?.accessToken ? session.accessToken : "anon"}
+        accessToken={isJwtSession && session?.accessToken ? session.accessToken : null}
+      />
 
       {/* Free vs Pro (Mayar.id QRIS) Upgrade CTA */}
       <ProUpgradeCard userEmail={effectiveSession?.email ?? null} />

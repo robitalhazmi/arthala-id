@@ -5,6 +5,11 @@ import type {
   AuthRegisterRequest,
   AuthTokenResponse,
   AuthUserProfile,
+  DeveloperApiKeyCreateRequest,
+  DeveloperApiKeyCreateResponse,
+  DeveloperApiKeyListResponse,
+  DeveloperApiKeyRevokeResponse,
+  DeveloperUsageResponse,
   DividendCalendarQueryParams,
   DividendCalendarResponse,
   HealthResponse,
@@ -304,6 +309,57 @@ export class ArthalaApiClient {
     const query = buildQueryString({ ...params });
     return this.request<PortfolioRecommendationsResponse>(
       `/v1/watchlist/recommendations${query}`,
+      { method: "GET" },
+      { ...options, accessToken },
+    );
+  }
+
+  async listDeveloperApiKeys(
+    accessToken: string,
+    options?: Omit<RequestOptions, "accessToken">,
+  ): Promise<DeveloperApiKeyListResponse> {
+    return this.request<DeveloperApiKeyListResponse>(
+      "/v1/developer/keys",
+      { method: "GET" },
+      { ...options, accessToken },
+    );
+  }
+
+  async createDeveloperApiKey(
+    payload: DeveloperApiKeyCreateRequest,
+    accessToken: string,
+    options?: Omit<RequestOptions, "accessToken">,
+  ): Promise<DeveloperApiKeyCreateResponse> {
+    return this.request<DeveloperApiKeyCreateResponse>(
+      "/v1/developer/keys",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      { ...options, accessToken },
+    );
+  }
+
+  async revokeDeveloperApiKey(
+    keyId: string,
+    accessToken: string,
+    options?: Omit<RequestOptions, "accessToken">,
+  ): Promise<DeveloperApiKeyRevokeResponse> {
+    return this.request<DeveloperApiKeyRevokeResponse>(
+      `/v1/developer/keys/${encodeURIComponent(keyId)}`,
+      { method: "DELETE" },
+      { ...options, accessToken },
+    );
+  }
+
+  async getDeveloperApiUsage(
+    accessToken: string,
+    days = 14,
+    options?: Omit<RequestOptions, "accessToken">,
+  ): Promise<DeveloperUsageResponse> {
+    const query = buildQueryString({ days });
+    return this.request<DeveloperUsageResponse>(
+      `/v1/developer/usage${query}`,
       { method: "GET" },
       { ...options, accessToken },
     );

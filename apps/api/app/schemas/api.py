@@ -468,3 +468,125 @@ class PortfolioRecommendationsResponse(BaseModel):
     portfolio_profile: PortfolioRiskProfile
     recommendations: list[RecommendedCandidateItem]
     generated_at_utc: datetime
+
+
+# ---------------------------------------------------------------------------
+# v2 Pro Developer API Tier: Scoped API Keys & Usage Metering (Task 6.4)
+# ---------------------------------------------------------------------------
+
+DeveloperApiScope = Literal[
+    "screener:read",
+    "tickers:read",
+    "dividends:read",
+    "predict:write",
+    "watchlist:read",
+    "watchlist:write",
+]
+
+
+class DeveloperTierLimits(BaseModel):
+    """Active Developer API tier quotas and scope entitlements."""
+
+    plan_tier: Literal["FREE", "PRO"]
+    is_pro_active: bool
+    max_active_keys: int = Field(ge=1)
+    active_key_count: int = Field(ge=0)
+    rate_limit_per_min: int = Field(ge=1)
+    daily_quota: int = Field(ge=1)
+    allowed_scopes: list[DeveloperApiScope]
+    pro_only_scopes: list[DeveloperApiScope]
+
+
+class DeveloperApiKeyCreateRequest(BaseModel):
+    """Payload to issue a scoped Developer API key."""
+
+    name: str = Field(min_length=2, max_length=80)
+    scopes: list[DeveloperApiScope] = Field(min_length=1, max_length=6)
+    expires_in_days: int | None = Field(default=90, ge=1, le=365)
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("API key name must be at least 2 characters")
+        return cleaned
+
+
+class DeveloperApiKeyItem(BaseModel):
+    """Safe metadata for an issued Developer API key (never exposes secret or hash)."""
+
+    id: str
+    name: str
+    key_prefix: str
+    scopes: list[DeveloperApiScope]
+    rate_limit_per_min: int = Field(ge=1)
+    daily_quota: int = Field(ge=1)
+    is_active: bool
+    requests_today: int = Field(default=0, ge=0)
+    total_requests: int = Field(default=0, ge=0)
+    last_used_at: datetime | None = None
+    expires_at: datetime | None = None
+    revoked_at: datetime | None = None
+    created_at: datetime
+
+
+class DeveloperApiKeyCreateResponse(BaseModel):
+    """One-time secret reveal payload returned immediately after key issuance."""
+
+    key: DeveloperApiKeyItem
+    api_key: str
+    curl_example: str
+
+
+class DeveloperApiKeyListResponse(BaseModel):
+    """Developer API keys list paired with active tier entitlements."""
+
+    tier: DeveloperTierLimits
+    keys: list[DeveloperApiKeyItem]
+
+
+class DeveloperApiKeyRevokeResponse(BaseModel):
+    """Confirmation payload after revoking a Developer API key."""
+
+    revoked: bool
+    key_id: str
+
+
+class DeveloperUsageDailyPoint(BaseModel):
+    """Daily aggregated API usage metrics across a user's Developer API keys."""
+
+    usage_date: date
+    request_count: int = Field(ge=0)
+    error_count: int = Field(ge=0)
+    rate_limited_count: int = Field(ge=0)
+    avg_latency_ms: float = Field(ge=0.0)
+
+
+class DeveloperUsageEndpointItem(BaseModel):
+    """Per-endpoint-group usage breakdown for the selected lookback window."""
+
+    endpoint_group: str
+    request_count: int = Field(ge=0)
+    error_count: int = Field(ge=0)
+    rate_limited_count: int = Field(ge=0)
+    avg_latency_ms: float = Field(ge=0.0)
+
+
+class DeveloperUsageResponse(BaseModel):
+    """Metered Developer API usage & quota telemetry for the authenticated account."""
+
+    days: int = Field(ge=1, le=90)
+    plan_tier: Literal["FREE", "PRO"]
+    is_pro_active: bool
+    rate_limit_per_min: int = Field(ge=1)
+    daily_quota: int = Field(ge=1)
+    requests_today: int = Field(ge=0)
+    daily_remaining: int = Field(ge=0)
+    total_requests_window: int = Field(ge=0)
+    total_errors_window: int = Field(ge=0)
+    total_rate_limited_window: int = Field(ge=0)
+    avg_latency_ms: float = Field(ge=0.0)
+    daily: list[DeveloperUsageDailyPoint]
+    by_endpoint: list[DeveloperUsageEndpointItem]
+    generated_at_utc: datetime

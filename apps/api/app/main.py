@@ -17,6 +17,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from apps.api.app.core.config import ApiSettings, get_api_settings
 from apps.api.app.core.db import ApiRepositoryProtocol, PostgresApiRepository
+from apps.api.app.core.developer_api import (
+    DeveloperApiMiddleware,
+    TieredSlidingWindowRateLimiter,
+)
 from apps.api.app.core.security import SlidingWindowRateLimiter
 from apps.api.app.core.telemetry import (
     RequestCorrelationMiddleware,
@@ -26,6 +30,7 @@ from apps.api.app.core.telemetry import (
 from apps.api.app.ml.model_loader import DistressInferenceService
 from apps.api.app.routers import (
     auth,
+    developer,
     dividends,
     health,
     predict,
@@ -83,18 +88,33 @@ def create_app(
         max_requests=cfg.auth_rate_limit_max_requests,
         window_seconds=cfg.auth_rate_limit_window_seconds,
     )
+    application.state.api_rate_limiter = TieredSlidingWindowRateLimiter()
 
+    # Middleware runs outermost-first (last registered wraps first):
+    # CORSMiddleware -> RequestCorrelationMiddleware -> DeveloperApiMiddleware -> route handler.
+    application.add_middleware(DeveloperApiMiddleware)
+    application.add_middleware(RequestCorrelationMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origin_list(),
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["*"],
+        expose_headers=[
+            "X-Request-ID",
+            "X-RateLimit-Limit",
+            "X-RateLimit-Remaining",
+            "X-RateLimit-Reset",
+            "X-Arthala-Daily-Quota",
+            "X-Arthala-Daily-Remaining",
+            "X-Arthala-Key-Prefix",
+            "Retry-After",
+        ],
     )
-    application.add_middleware(RequestCorrelationMiddleware)
 
     application.include_router(health.router)
     application.include_router(auth.router)
+    application.include_router(developer.router)
     application.include_router(screener.router)
     application.include_router(tickers.router)
     application.include_router(predict.router)

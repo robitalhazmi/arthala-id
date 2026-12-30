@@ -163,6 +163,53 @@ class ApiRepositoryProtocol(Protocol):
 
     async def get_system_status_snapshot(self) -> dict[str, Any]: ...
 
+    # --- v2 Pro Developer API Tier (Task 6.4) --------------------------------
+    async def create_api_key(
+        self,
+        *,
+        user_id: str,
+        name: str,
+        key_prefix: str,
+        key_hash: str,
+        scopes: list[str],
+        rate_limit_per_min: int,
+        daily_quota: int,
+        expires_at: datetime | None,
+    ) -> dict[str, Any]: ...
+
+    async def list_api_keys(self, user_id: str) -> list[dict[str, Any]]: ...
+
+    async def count_active_api_keys(self, user_id: str) -> int: ...
+
+    async def get_api_key_by_hash(self, key_hash: str) -> dict[str, Any] | None: ...
+
+    async def revoke_api_key(self, *, user_id: str, key_id: str) -> bool: ...
+
+    async def get_api_key_daily_usage_count(
+        self,
+        *,
+        api_key_id: str,
+        usage_date: date,
+    ) -> int: ...
+
+    async def record_api_usage(
+        self,
+        *,
+        api_key_id: str,
+        usage_date: date,
+        endpoint_group: str,
+        is_error: bool,
+        is_rate_limited: bool,
+        latency_ms: float,
+    ) -> None: ...
+
+    async def get_developer_usage_summary(
+        self,
+        *,
+        user_id: str,
+        days: int = 14,
+    ) -> dict[str, Any]: ...
+
 
 class S3PriceSeriesReader:
     """Bounded-memory TTL-cached reader for Silver ``fct_daily_prices`` Parquet on R2/B2/MinIO."""
@@ -323,6 +370,7 @@ class PostgresApiRepository:
         await self._ensure_users_password_hash_column()
         await self._ensure_quarterly_financials_cash_column()
         await self._ensure_dividend_cut_prob_column()
+        await self._ensure_developer_api_tables()
 
     async def _ensure_users_password_hash_column(self) -> None:
         """Idempotently ensure additive ``users.password_hash`` exists on older DBs."""
@@ -433,6 +481,87 @@ class PostgresApiRepository:
             logger.info("api.dividend_cut_prob_column_ensured")
         except Exception as exc:
             logger.warning("api.dividend_cut_prob_column_check_failed", error=str(exc))
+
+    async def _ensure_developer_api_tables(self) -> None:
+        """Idempotently ensure additive v2 ``api_keys`` & ``api_usage_daily`` tables exist."""
+        if self._pool is None:
+            return
+        try:
+            async with self._pool.connection() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(
+                        """
+                        SELECT COUNT(*) AS cnt
+                        FROM information_schema.tables
+                        WHERE table_schema = 'public'
+                          AND table_name IN ('api_keys', 'api_usage_daily');
+                        """
+                    )
+                    row = await cur.fetchone()
+                    if row is not None and int(row["cnt"]) == 2:
+                        return
+                    await cur.execute(
+                        """
+                        SELECT 1 AS ok
+                        FROM information_schema.tables
+                        WHERE table_schema = 'public'
+                          AND table_name = 'users';
+                        """
+                    )
+                    if await cur.fetchone() is None:
+                        return
+                    await cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS api_keys (
+                            id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                            user_id             UUID NOT NULL
+                                                    REFERENCES users(id) ON DELETE CASCADE,
+                            name                VARCHAR(80) NOT NULL,
+                            key_prefix          VARCHAR(24) UNIQUE NOT NULL,
+                            key_hash            CHAR(64) UNIQUE NOT NULL,
+                            scopes              TEXT[] NOT NULL DEFAULT '{}',
+                            rate_limit_per_min  INTEGER NOT NULL DEFAULT 30,
+                            daily_quota         INTEGER NOT NULL DEFAULT 500,
+                            is_active           BOOLEAN NOT NULL DEFAULT TRUE,
+                            last_used_at        TIMESTAMPTZ,
+                            expires_at          TIMESTAMPTZ,
+                            revoked_at          TIMESTAMPTZ,
+                            created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                        );
+                        """
+                    )
+                    await cur.execute(
+                        """
+                        CREATE INDEX IF NOT EXISTS idx_api_keys_user_active
+                            ON api_keys (user_id, is_active, created_at DESC);
+                        """
+                    )
+                    await cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS api_usage_daily (
+                            api_key_id          UUID NOT NULL
+                                                    REFERENCES api_keys(id) ON DELETE CASCADE,
+                            usage_date          DATE NOT NULL,
+                            endpoint_group      VARCHAR(40) NOT NULL,
+                            request_count       INTEGER NOT NULL DEFAULT 0,
+                            error_count         INTEGER NOT NULL DEFAULT 0,
+                            rate_limited_count  INTEGER NOT NULL DEFAULT 0,
+                            total_latency_ms    DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                            last_request_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                            PRIMARY KEY (api_key_id, usage_date, endpoint_group)
+                        );
+                        """
+                    )
+                    await cur.execute(
+                        """
+                        CREATE INDEX IF NOT EXISTS idx_api_usage_daily_date
+                            ON api_usage_daily (usage_date DESC, api_key_id);
+                        """
+                    )
+                await conn.commit()
+            logger.info("api.developer_api_tables_ensured")
+        except Exception as exc:
+            logger.warning("api.developer_api_tables_check_failed", error=str(exc))
 
     async def close(self) -> None:
         """Close the async Postgres pool cleanly on shutdown."""
@@ -1234,4 +1363,304 @@ class PostgresApiRepository:
             "tickers_tracked": int(s_row["tickers_tracked"]) if s_row else 0,
             "latest_screener_as_of": s_row["latest_as_of_date"] if s_row else None,
             "screener_model_version": s_row["latest_model_version"] if s_row else None,
+        }
+
+    # --- v2 Pro Developer API Tier (Task 6.4) --------------------------------
+
+    async def create_api_key(
+        self,
+        *,
+        user_id: str,
+        name: str,
+        key_prefix: str,
+        key_hash: str,
+        scopes: list[str],
+        rate_limit_per_min: int,
+        daily_quota: int,
+        expires_at: datetime | None,
+    ) -> dict[str, Any]:
+        pool = self._require_pool()
+        insert_sql = """
+            INSERT INTO api_keys (
+                user_id,
+                name,
+                key_prefix,
+                key_hash,
+                scopes,
+                rate_limit_per_min,
+                daily_quota,
+                expires_at
+            )
+            VALUES (%s::uuid, %s, %s, %s, %s::text[], %s, %s, %s)
+            RETURNING
+                id::text AS id,
+                user_id::text AS user_id,
+                name,
+                key_prefix,
+                scopes,
+                rate_limit_per_min,
+                daily_quota,
+                is_active,
+                last_used_at,
+                expires_at,
+                revoked_at,
+                created_at;
+        """
+        async with pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    insert_sql,
+                    (
+                        user_id,
+                        name,
+                        key_prefix,
+                        key_hash,
+                        list(scopes),
+                        rate_limit_per_min,
+                        daily_quota,
+                        expires_at,
+                    ),
+                )
+                row = await cur.fetchone()
+            await conn.commit()
+        if row is None:
+            raise RuntimeError("Failed to create developer API key")
+        return dict(row)
+
+    async def list_api_keys(self, user_id: str) -> list[dict[str, Any]]:
+        pool = self._require_pool()
+        query_sql = """
+            SELECT
+                k.id::text AS id,
+                k.user_id::text AS user_id,
+                k.name,
+                k.key_prefix,
+                k.scopes,
+                k.rate_limit_per_min,
+                k.daily_quota,
+                k.is_active,
+                k.last_used_at,
+                k.expires_at,
+                k.revoked_at,
+                k.created_at,
+                COALESCE(u.today_requests, 0) AS requests_today,
+                COALESCE(tot.total_requests, 0) AS total_requests
+            FROM api_keys k
+            LEFT JOIN (
+                SELECT api_key_id, SUM(request_count) AS today_requests
+                FROM api_usage_daily
+                WHERE usage_date = CURRENT_DATE
+                GROUP BY api_key_id
+            ) u ON u.api_key_id = k.id
+            LEFT JOIN (
+                SELECT api_key_id, SUM(request_count) AS total_requests
+                FROM api_usage_daily
+                GROUP BY api_key_id
+            ) tot ON tot.api_key_id = k.id
+            WHERE k.user_id = %s::uuid
+            ORDER BY k.is_active DESC, k.created_at DESC;
+        """
+        async with pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(query_sql, (user_id,))
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def count_active_api_keys(self, user_id: str) -> int:
+        pool = self._require_pool()
+        query_sql = """
+            SELECT COUNT(*) AS cnt
+            FROM api_keys
+            WHERE user_id = %s::uuid
+              AND is_active = TRUE
+              AND revoked_at IS NULL
+              AND (expires_at IS NULL OR expires_at > NOW());
+        """
+        async with pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(query_sql, (user_id,))
+            row = await cur.fetchone()
+            return int(row["cnt"]) if row else 0
+
+    async def get_api_key_by_hash(self, key_hash: str) -> dict[str, Any] | None:
+        pool = self._require_pool()
+        query_sql = """
+            SELECT
+                k.id::text AS id,
+                k.user_id::text AS user_id,
+                k.name,
+                k.key_prefix,
+                k.key_hash,
+                k.scopes,
+                k.rate_limit_per_min,
+                k.daily_quota,
+                k.is_active,
+                k.last_used_at,
+                k.expires_at,
+                k.revoked_at,
+                k.created_at,
+                u.email AS user_email,
+                u.full_name AS user_full_name,
+                u.preferred_lang AS user_preferred_lang,
+                u.telegram_chat_id AS user_telegram_chat_id,
+                u.plan_tier AS user_plan_tier,
+                u.pro_expires_at AS user_pro_expires_at
+            FROM api_keys k
+            INNER JOIN users u ON u.id = k.user_id
+            WHERE k.key_hash = %s
+            LIMIT 1;
+        """
+        async with pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(query_sql, (key_hash,))
+            row = await cur.fetchone()
+            return dict(row) if row is not None else None
+
+    async def revoke_api_key(self, *, user_id: str, key_id: str) -> bool:
+        pool = self._require_pool()
+        revoke_sql = """
+            UPDATE api_keys
+            SET is_active = FALSE,
+                revoked_at = COALESCE(revoked_at, NOW())
+            WHERE id = %s::uuid
+              AND user_id = %s::uuid
+              AND is_active = TRUE
+            RETURNING id::text AS id;
+        """
+        try:
+            async with pool.connection() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(revoke_sql, (key_id, user_id))
+                    revoked = (await cur.fetchone()) is not None
+                await conn.commit()
+            return revoked
+        except pg_errors.InvalidTextRepresentation:
+            return False
+
+    async def get_api_key_daily_usage_count(
+        self,
+        *,
+        api_key_id: str,
+        usage_date: date,
+    ) -> int:
+        pool = self._require_pool()
+        query_sql = """
+            SELECT COALESCE(SUM(request_count), 0) AS cnt
+            FROM api_usage_daily
+            WHERE api_key_id = %s::uuid
+              AND usage_date = %s;
+        """
+        async with pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(query_sql, (api_key_id, usage_date))
+            row = await cur.fetchone()
+            return int(row["cnt"]) if row else 0
+
+    async def record_api_usage(
+        self,
+        *,
+        api_key_id: str,
+        usage_date: date,
+        endpoint_group: str,
+        is_error: bool,
+        is_rate_limited: bool,
+        latency_ms: float,
+    ) -> None:
+        pool = self._require_pool()
+        upsert_sql = """
+            INSERT INTO api_usage_daily (
+                api_key_id,
+                usage_date,
+                endpoint_group,
+                request_count,
+                error_count,
+                rate_limited_count,
+                total_latency_ms,
+                last_request_at
+            )
+            VALUES (%s::uuid, %s, %s, %s, %s, %s, %s, NOW())
+            ON CONFLICT (api_key_id, usage_date, endpoint_group) DO UPDATE SET
+                request_count = api_usage_daily.request_count + EXCLUDED.request_count,
+                error_count = api_usage_daily.error_count + EXCLUDED.error_count,
+                rate_limited_count = (
+                    api_usage_daily.rate_limited_count + EXCLUDED.rate_limited_count
+                ),
+                total_latency_ms = api_usage_daily.total_latency_ms + EXCLUDED.total_latency_ms,
+                last_request_at = NOW();
+        """
+        touch_sql = "UPDATE api_keys SET last_used_at = NOW() WHERE id = %s::uuid;"
+        req_inc = 0 if is_rate_limited else 1
+        err_inc = 1 if (is_error and not is_rate_limited) else 0
+        rl_inc = 1 if is_rate_limited else 0
+        async with pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    upsert_sql,
+                    (
+                        api_key_id,
+                        usage_date,
+                        endpoint_group,
+                        req_inc,
+                        err_inc,
+                        rl_inc,
+                        max(0.0, float(latency_ms)),
+                    ),
+                )
+                await cur.execute(touch_sql, (api_key_id,))
+            await conn.commit()
+
+    async def get_developer_usage_summary(
+        self,
+        *,
+        user_id: str,
+        days: int = 14,
+    ) -> dict[str, Any]:
+        pool = self._require_pool()
+        bounded_days = max(1, min(90, days))
+        daily_sql = """
+            SELECT
+                u.usage_date,
+                COALESCE(SUM(u.request_count), 0) AS request_count,
+                COALESCE(SUM(u.error_count), 0) AS error_count,
+                COALESCE(SUM(u.rate_limited_count), 0) AS rate_limited_count,
+                COALESCE(SUM(u.total_latency_ms), 0.0) AS total_latency_ms
+            FROM api_usage_daily u
+            INNER JOIN api_keys k ON k.id = u.api_key_id
+            WHERE k.user_id = %s::uuid
+              AND u.usage_date >= CURRENT_DATE - (%s::int - 1)
+            GROUP BY u.usage_date
+            ORDER BY u.usage_date ASC;
+        """
+        endpoint_sql = """
+            SELECT
+                u.endpoint_group,
+                COALESCE(SUM(u.request_count), 0) AS request_count,
+                COALESCE(SUM(u.error_count), 0) AS error_count,
+                COALESCE(SUM(u.rate_limited_count), 0) AS rate_limited_count,
+                COALESCE(SUM(u.total_latency_ms), 0.0) AS total_latency_ms
+            FROM api_usage_daily u
+            INNER JOIN api_keys k ON k.id = u.api_key_id
+            WHERE k.user_id = %s::uuid
+              AND u.usage_date >= CURRENT_DATE - (%s::int - 1)
+            GROUP BY u.endpoint_group
+            ORDER BY request_count DESC, u.endpoint_group ASC;
+        """
+        today_sql = """
+            SELECT COALESCE(SUM(u.request_count), 0) AS requests_today
+            FROM api_usage_daily u
+            INNER JOIN api_keys k ON k.id = u.api_key_id
+            WHERE k.user_id = %s::uuid
+              AND u.usage_date = CURRENT_DATE;
+        """
+        async with pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(daily_sql, (user_id, bounded_days))
+            daily_rows = [dict(r) for r in await cur.fetchall()]
+
+            await cur.execute(endpoint_sql, (user_id, bounded_days))
+            endpoint_rows = [dict(r) for r in await cur.fetchall()]
+
+            await cur.execute(today_sql, (user_id,))
+            t_row = await cur.fetchone()
+            requests_today = int(t_row["requests_today"]) if t_row else 0
+
+        return {
+            "days": bounded_days,
+            "requests_today": requests_today,
+            "daily": daily_rows,
+            "by_endpoint": endpoint_rows,
         }

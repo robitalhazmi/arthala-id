@@ -43,6 +43,8 @@ EXPECTED_TABLES: frozenset[str] = frozenset(
         "watchlists",
         "payment_transactions",
         "pipeline_runs",
+        "api_keys",
+        "api_usage_daily",
     }
 )
 
