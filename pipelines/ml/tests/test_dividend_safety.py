@@ -16,6 +16,7 @@ from pipelines.ml.dividend_safety import (
     BatchDividendSafetyScorer,
     DividendSafetySettings,
     FixtureDividendFeatureReader,
+    _predict_cut_proba,
     build_dividend_cut_labels,
     build_offline_dividend_training_dataset,
     classify_dividend_safety_tier,
@@ -339,3 +340,142 @@ def test_mlflow_register_promote_and_batch_score_end_to_end(tmp_path: Path) -> N
         "shap_top3_id",
     }
     assert expected_cols <= set(pred_df.columns)
+
+
+def test_incomplete_in_progress_fy_interims_not_labeled_as_cuts_or_scored() -> None:
+    """Partial FY2026 interims prior to 2027 RUPS must neither poison labels nor distort scoring."""
+    raw_tuples: list[tuple[str, int, float, str]] = [
+        # Complete FY2023-2025 across 7 blue-chip IDX issuers (all final RUPS paid Mar-Jun Y+1)
+        ("BBCA", 2023, 227.5, "2024-03-22"),
+        ("BBRI", 2023, 319.0, "2024-03-13"),
+        ("BMRI", 2023, 353.96, "2024-03-19"),
+        ("BBNI", 2023, 280.5, "2024-03-14"),
+        ("ASII", 2023, 421.0, "2024-05-13"),
+        ("TLKM", 2023, 178.5, "2024-05-15"),
+        ("UNVR", 2023, 77.0, "2024-06-28"),
+        ("BBCA", 2024, 300.0, "2025-03-20"),
+        ("BBRI", 2024, 343.4, "2025-04-10"),
+        ("BMRI", 2024, 466.18, "2025-04-11"),
+        ("BBNI", 2024, 374.06, "2025-04-14"),
+        ("ASII", 2024, 406.0, "2025-05-20"),
+        ("TLKM", 2024, 212.47, "2025-06-10"),
+        ("UNVR", 2024, 88.0, "2025-06-13"),
+        ("BBCA", 2025, 336.0, "2026-03-27"),
+        ("BBRI", 2025, 346.0, "2026-04-20"),
+        ("BMRI", 2025, 476.96, "2026-05-08"),
+        ("BBNI", 2025, 349.41, "2026-03-24"),
+        ("ASII", 2025, 390.0, "2026-05-04"),
+        ("TLKM", 2025, 223.17, "2026-06-17"),
+        ("UNVR", 2025, 201.0, "2026-06-12"),
+        # In-progress FY2026 interim-only rows as of Dec 2026 (before Mar-Jun 2027 RUPS)
+        ("BBCA", 2026, 80.0, "2026-11-27"),
+        ("ASII", 2026, 98.0, "2026-10-12"),
+        ("BMRI", 2026, 66.0, "2026-09-15"),
+        ("UNVR", 2026, 60.0, "2026-12-11"),
+    ]
+    rows: list[dict[str, Any]] = [
+        {"ticker": t, "fiscal_year": fy, "annual_dps": dps, "latest_cum_date": cum}
+        for t, fy, dps, cum in raw_tuples
+    ]
+    raw_df = pd.DataFrame(rows)
+    labeled = build_dividend_cut_labels(raw_df, cut_threshold=0.25)
+    by_key = {
+        (str(r["ticker"]), int(r["fiscal_year"])): r for r in labeled.to_dict(orient="records")
+    }
+
+    # FY2026 interim rows stay strictly unlabeled (incomplete_in_progress_fy)
+    for tkr in ("BBCA", "ASII", "BMRI", "UNVR"):
+        assert bool(by_key[(tkr, 2026)]["is_label_mature"]) is False
+        assert by_key[(tkr, 2026)]["label_reason"] == "incomplete_in_progress_fy"
+
+    # FY2025 rows stay immature_latest_fy (ZERO false >25% cuts or suspensions!)
+    for tkr in ("BBCA", "BBRI", "BMRI", "BBNI", "ASII", "TLKM", "UNVR"):
+        assert bool(by_key[(tkr, 2025)]["is_label_mature"]) is False
+        assert by_key[(tkr, 2025)]["label_reason"] == "immature_latest_fy"
+        assert bool(by_key[(tkr, 2024)]["is_label_mature"]) is True
+        assert int(by_key[(tkr, 2024)]["label_dividend_cut"]) == 0
+
+    # Live scoring selection must pick completed FY2025 (not partial interim FY2026)
+    latest = select_latest_dividend_features_per_ticker(raw_df)
+    assert len(latest) == 7
+    assert set(latest["fiscal_year"].tolist()) == {2025}
+
+    # Mid-RUPS season check (April 2027): 4 banks paid FY2026 finals while TLKM RUPS is June 2027
+    mid_rups_tuples = [
+        *raw_tuples[:-4],
+        ("BBCA", 2026, 350.0, "2027-03-26"),
+        ("BBRI", 2026, 355.0, "2027-04-15"),
+        ("BMRI", 2026, 480.0, "2027-04-18"),
+        ("BBNI", 2026, 360.0, "2027-03-25"),
+    ]
+    mid_rups_rows = [
+        {"ticker": t, "fiscal_year": fy, "annual_dps": dps, "latest_cum_date": cum}
+        for t, fy, dps, cum in mid_rups_tuples
+    ]
+    mid_labeled = build_dividend_cut_labels(pd.DataFrame(mid_rups_rows), cut_threshold=0.25)
+    mid_map = {
+        (str(r["ticker"]), int(r["fiscal_year"])): r for r in mid_labeled.to_dict(orient="records")
+    }
+    assert bool(mid_map[("BBCA", 2025)]["is_label_mature"]) is True
+    assert int(mid_map[("BBCA", 2025)]["label_dividend_cut"]) == 0
+    # TLKM has not held its June 2027 RUPS yet -> must stay immature, not false suspension
+    assert bool(mid_map[("TLKM", 2025)]["is_label_mature"]) is False
+    assert mid_map[("TLKM", 2025)]["label_reason"] == "incomplete_next_fy_cycle"
+
+
+def test_degenerate_single_class_holdout_triggers_offline_prior_calibration() -> None:
+    """Real panels with single-class chronological holdout must supplement with offline prior."""
+    base = build_offline_dividend_training_dataset(seed=11)
+    # Build a 21-row >=16 mature panel where FY2021-2022 are all 0 and FY2023 are all 1
+    # (the exact degenerate split that previously produced holdout_roc_auc=None, brier=1.0).
+    sub = base[base["fiscal_year"].isin([2021, 2022, 2023])].groupby("fiscal_year").head(7).copy()
+    sub["is_label_mature"] = True
+    sub["label_dividend_cut"] = (sub["fiscal_year"] == 2023).astype("Int64")
+
+    result = train_and_evaluate_dividend_model(
+        sub,
+        hyperparams=LightGBMHyperparams(n_estimators=60, num_leaves=15, max_depth=4),
+        dataset_mode="real_only",
+    )
+    assert result.dataset_summary.dataset_mode == "real_plus_prior"
+    assert result.holdout_metrics.roc_auc is not None
+    assert result.holdout_metrics.roc_auc >= 0.75
+    assert result.holdout_metrics.brier_score <= 0.25
+
+    # Even with the corrupted single-class real block, supplementing with prior avoids 94% AT_RISK
+    bbca_latest = select_latest_dividend_features_per_ticker(base[base["ticker"] == "BBCA"])
+    bbca_prob = float(
+        _predict_cut_proba(result.model, bbca_latest[list(result.feature_columns)])[0]
+    )
+    assert classify_dividend_safety_tier(bbca_prob) != "AT_RISK"
+
+    # Realistic 7-blue-chip panel (all sustained FY2023-2024, FY2025 latest, FY2026 interim)
+    healthy_panel = base[
+        base["ticker"].isin(["BBCA", "BBRI", "BMRI", "BBNI", "ASII", "TLKM", "ICBP"])
+        & base["fiscal_year"].isin([2022, 2023, 2024])
+    ].copy()
+    healthy_panel["is_label_mature"] = healthy_panel["fiscal_year"].isin([2022, 2023])
+    healthy_panel["label_dividend_cut"] = pd.Series(
+        [0 if yr in (2022, 2023) else None for yr in healthy_panel["fiscal_year"]],
+        index=healthy_panel.index,
+        dtype="Int64",
+    )
+    cal_result = train_and_evaluate_dividend_model(
+        healthy_panel,
+        hyperparams=LightGBMHyperparams(n_estimators=80, num_leaves=15, max_depth=4),
+        dataset_mode="real_only",
+    )
+    assert cal_result.dataset_summary.dataset_mode == "real_plus_prior"
+    assert cal_result.holdout_metrics.roc_auc is not None
+    assert cal_result.holdout_metrics.roc_auc >= 0.90
+    assert cal_result.holdout_metrics.brier_score <= 0.15
+
+    wika_latest = select_latest_dividend_features_per_ticker(base[base["ticker"] == "WIKA"])
+    bbca_cal_prob = float(
+        _predict_cut_proba(cal_result.model, bbca_latest[list(cal_result.feature_columns)])[0]
+    )
+    wika_cal_prob = float(
+        _predict_cut_proba(cal_result.model, wika_latest[list(cal_result.feature_columns)])[0]
+    )
+    assert classify_dividend_safety_tier(bbca_cal_prob) == "SAFE"
+    assert classify_dividend_safety_tier(wika_cal_prob) == "AT_RISK"
