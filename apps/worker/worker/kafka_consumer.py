@@ -370,6 +370,11 @@ class WorkerEventProcessor:
                         "severity": alert.severity,
                         "category": alert.category,
                         "plan_tier": dec.plan_tier,
+                        "anomaly_score": alert.anomaly_score,
+                        "z_score": alert.z_score,
+                        "urgency_score": alert.urgency_score,
+                        "detectors": list(alert.detectors),
+                        "matched_signals": list(alert.matched_signals),
                         "dispatched_at_utc": datetime.now(tz=UTC).isoformat(),
                     }
                     await self._audit.publish_alert(
@@ -387,6 +392,11 @@ class WorkerEventProcessor:
             ticker=alert.ticker,
             alert_type=alert.alert_type,
             severity=alert.severity,
+            category=alert.category,
+            anomaly_score=alert.anomaly_score,
+            z_score=alert.z_score,
+            urgency_score=alert.urgency_score,
+            detectors=list(alert.detectors),
             realtime_sent=realtime_sent,
             deferred_free=deferred_free,
             skipped=skipped,
