@@ -1,4 +1,4 @@
-"""Deterministic streaming anomaly/disclosure rules & Free vs. Pro dispatch policy (Task 3.4)."""
+"""Streaming anomaly/disclosure rules & Free vs. Pro dispatch policy (Tasks 3.4 & 6.2)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,15 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from apps.worker.worker.disclosure_nlp import (
+    DisclosureClassification,
+    IndonesianDisclosureClassifier,
+)
+from apps.worker.worker.streaming_anomaly import (
+    StreamingTickAnomalyDetector,
+    TickAnomalyAssessment,
+)
 
 AlertType = Literal["TICK_ANOMALY", "DISCLOSURE_ALERT", "DIVIDEND_ALERT"]
 AlertSeverity = Literal["CRITICAL", "HIGH", "MEDIUM"]
@@ -147,6 +156,12 @@ class DetectedAlert(BaseModel):
     details_id: str
     attachment_url: str | None = None
     event_timestamp: str = Field(default_factory=lambda: datetime.now(tz=UTC).isoformat())
+    # v1.5 streaming ML / NLP observability metadata (optional & backwards-compatible).
+    anomaly_score: float | None = None
+    z_score: float | None = None
+    urgency_score: float | None = None
+    detectors: tuple[str, ...] = ()
+    matched_signals: tuple[str, ...] = ()
 
 
 class DispatchDecision(BaseModel):
@@ -228,31 +243,60 @@ class AlertRuleEngine:
         volume_spike_ratio: float = 2.5,
         dedup_ttl_seconds: int = 3600,
         max_dedup_entries: int = 4096,
+        anomaly_window_size: int = 60,
+        anomaly_min_samples: int = 10,
+        anomaly_zscore_threshold: float = 3.0,
+        anomaly_iforest_trees: int = 24,
+        anomaly_iforest_threshold: float = 0.65,
+        anomaly_max_tracked_tickers: int = 512,
+        tick_detector: StreamingTickAnomalyDetector | None = None,
+        disclosure_classifier: IndonesianDisclosureClassifier | None = None,
     ) -> None:
         self._price_spike_pct = price_spike_pct
         self._volume_spike_ratio = volume_spike_ratio
         self._dedup_ttl = max(0, dedup_ttl_seconds)
         self._max_dedup = max(64, max_dedup_entries)
+        self._tick_detector = tick_detector or StreamingTickAnomalyDetector(
+            price_spike_pct=price_spike_pct,
+            volume_spike_ratio=volume_spike_ratio,
+            window_size=anomaly_window_size,
+            min_samples=anomaly_min_samples,
+            zscore_threshold=anomaly_zscore_threshold,
+            iforest_trees=anomaly_iforest_trees,
+            iforest_threshold=anomaly_iforest_threshold,
+            max_tracked_tickers=anomaly_max_tracked_tickers,
+        )
+        self._disclosure_classifier = disclosure_classifier or IndonesianDisclosureClassifier()
         self._seen: dict[tuple[int, str], float] = {}
         self._free_eod_buffer: dict[int, tuple[Literal["en", "id"], list[DetectedAlert]]] = {}
 
-    def evaluate_tick(self, tick: TickPayload) -> DetectedAlert | None:
-        """Detect abnormal price moves or volume spikes on an IDX OHLCV tick."""
-        abs_chg = abs(tick.daily_change_pct)
-        vol_ratio = tick.volume_ratio
-        price_hit = abs_chg >= self._price_spike_pct
-        volume_hit = vol_ratio is not None and vol_ratio >= self._volume_spike_ratio
+    @property
+    def tick_detector(self) -> StreamingTickAnomalyDetector:
+        """Expose the stateful online Z-score / Isolation Forest detector for inspection."""
+        return self._tick_detector
 
-        if not (price_hit or volume_hit or tick.is_anomaly_candidate):
+    @property
+    def disclosure_classifier(self) -> IndonesianDisclosureClassifier:
+        """Expose the Indonesian/English IDX disclosure NLP classifier for inspection."""
+        return self._disclosure_classifier
+
+    def evaluate_tick(self, tick: TickPayload) -> DetectedAlert | None:
+        """Detect abnormal price moves, volume spikes, Z-score or Isolation Forest anomalies."""
+        assessment: TickAnomalyAssessment = self._tick_detector.evaluate(
+            ticker=tick.ticker,
+            close_price=tick.close_price,
+            daily_change_pct=tick.daily_change_pct,
+            volume=tick.volume,
+            high_price=tick.high_price,
+            low_price=tick.low_price,
+            volume_ratio=tick.volume_ratio,
+            is_anomaly_candidate=tick.is_anomaly_candidate,
+        )
+        if not assessment.is_anomaly or assessment.severity is None:
             return None
 
-        if abs_chg >= 10.0 or (vol_ratio is not None and vol_ratio >= 5.0):
-            severity: AlertSeverity = "CRITICAL"
-        elif price_hit or (vol_ratio is not None and vol_ratio >= 3.0):
-            severity = "HIGH"
-        else:
-            severity = "MEDIUM"
-
+        severity = assessment.severity
+        vol_ratio = assessment.effective_volume_ratio
         sign = "+" if tick.daily_change_pct >= 0.0 else ""
         vol_txt = f"{vol_ratio:.1f}x avg vol" if vol_ratio is not None else f"{tick.volume:,} sh"
         vol_txt_id = (
@@ -260,6 +304,19 @@ class AlertRuleEngine:
         )
         direction_en = "surge" if tick.daily_change_pct >= 0.0 else "drop"
         direction_id = "lonjakan" if tick.daily_change_pct >= 0.0 else "penurunan tajam"
+
+        base_details_en = (
+            f"Trade Date: {tick.trade_date} | Volume: {tick.volume:,} | "
+            f"Range: Rp{tick.low_price:,.0f}-Rp{tick.high_price:,.0f}"
+        )
+        base_details_id = (
+            f"Tanggal: {tick.trade_date} | Volume: {tick.volume:,} | "
+            f"Rentang: Rp{tick.low_price:,.0f}-Rp{tick.high_price:,.0f}"
+        )
+        if assessment.reason_en:
+            base_details_en = f"{base_details_en}\nSignal (v1.5 ML): {assessment.reason_en}"
+        if assessment.reason_id:
+            base_details_id = f"{base_details_id}\nSinyal (ML v1.5): {assessment.reason_id}"
 
         return DetectedAlert(
             alert_type="TICK_ANOMALY",
@@ -275,55 +332,43 @@ class AlertRuleEngine:
                 f"Anomali {direction_id}: Rp{tick.close_price:,.0f} "
                 f"({sign}{tick.daily_change_pct:.2f}%, {vol_txt_id})"
             ),
-            details_en=(
-                f"Trade Date: {tick.trade_date} | Volume: {tick.volume:,} | "
-                f"Range: Rp{tick.low_price:,.0f}-Rp{tick.high_price:,.0f}"
-            ),
-            details_id=(
-                f"Tanggal: {tick.trade_date} | Volume: {tick.volume:,} | "
-                f"Rentang: Rp{tick.low_price:,.0f}-Rp{tick.high_price:,.0f}"
-            ),
+            details_en=base_details_en,
+            details_id=base_details_id,
             event_timestamp=tick.replayed_at_utc or datetime.now(tz=UTC).isoformat(),
+            anomaly_score=assessment.iforest_score,
+            z_score=assessment.composite_zscore,
+            detectors=assessment.detectors_triggered,
         )
 
     def evaluate_disclosure(self, disc: DisclosurePayload) -> DetectedAlert:
-        """Classify urgency and format bilingual alert payload for an IDX disclosure."""
-        upper_title = disc.title.upper()
-        upper_cat = disc.category.strip().upper() or "GENERAL"
-
-        is_urgent = upper_cat == "SPECIAL_MONITORING" or any(
-            kw in upper_title for kw in URGENT_DISCLOSURE_KEYWORDS
+        """Classify Indonesian/English IDX disclosure urgency and format bilingual alert."""
+        cls: DisclosureClassification = self._disclosure_classifier.classify(
+            title=disc.title,
+            hint_category=disc.category,
         )
-        is_dividend = upper_cat == "DIVIDEND" or any(
-            kw in upper_title for kw in DIVIDEND_DISCLOSURE_KEYWORDS
-        )
-
-        if is_urgent:
-            severity: AlertSeverity = "CRITICAL"
-            category = "SPECIAL_MONITORING"
-        elif is_dividend:
-            severity = "HIGH"
-            category = "DIVIDEND"
-        elif upper_cat in {"EARNINGS", "CORPORATE_ACTION"}:
-            severity = "HIGH"
-            category = upper_cat
-        else:
-            severity = "MEDIUM"
-            category = upper_cat
-
+        urgency_pct = cls.urgency_score * 100.0
         dedup_suffix = disc.filing_hash or disc.disclosure_id or disc.title[:48]
         return DetectedAlert(
             alert_type="DISCLOSURE_ALERT",
-            severity=severity,
+            severity=cls.severity,
             ticker=disc.ticker,
             dedup_key=f"disc:{disc.ticker}:{dedup_suffix}",
-            category=category,
-            headline_en=f"IDX Disclosure ({category}): {disc.title}",
-            headline_id=f"Keterbukaan Informasi BEI ({category}): {disc.title}",
-            details_en=f"Published: {disc.published_at or 'Latest'} | Source: {disc.source}",
-            details_id=f"Diterbitkan: {disc.published_at or 'Terbaru'} | Sumber: {disc.source}",
+            category=cls.category,
+            headline_en=f"IDX Disclosure ({cls.category}): {disc.title}",
+            headline_id=f"Keterbukaan Informasi BEI ({cls.category}): {disc.title}",
+            details_en=(
+                f"Published: {disc.published_at or 'Latest'} | Source: {disc.source}\n"
+                f"Urgency (v1.5 NLP): {urgency_pct:.0f}% — {cls.rationale_en}"
+            ),
+            details_id=(
+                f"Diterbitkan: {disc.published_at or 'Terbaru'} | Sumber: {disc.source}\n"
+                f"Urgensi (NLP v1.5): {urgency_pct:.0f}% — {cls.rationale_id}"
+            ),
             attachment_url=disc.attachment_url,
             event_timestamp=disc.published_at or disc.replayed_at_utc,
+            urgency_score=cls.urgency_score,
+            detectors=("idx_nlp_v15",),
+            matched_signals=cls.matched_signals,
         )
 
     def enrich_dividend_alert(

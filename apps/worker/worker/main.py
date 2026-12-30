@@ -153,6 +153,12 @@ async def run_worker(
         price_spike_pct=cfg.anomaly_price_spike_pct,
         volume_spike_ratio=cfg.anomaly_volume_spike_ratio,
         dedup_ttl_seconds=cfg.alert_dedup_ttl_seconds,
+        anomaly_window_size=cfg.anomaly_window_size,
+        anomaly_min_samples=cfg.anomaly_min_samples,
+        anomaly_zscore_threshold=cfg.anomaly_zscore_threshold,
+        anomaly_iforest_trees=cfg.anomaly_iforest_trees,
+        anomaly_iforest_threshold=cfg.anomaly_iforest_threshold,
+        anomaly_max_tracked_tickers=cfg.anomaly_max_tracked_tickers,
     )
     processor = WorkerEventProcessor(
         settings=cfg,

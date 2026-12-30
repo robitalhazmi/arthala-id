@@ -90,7 +90,7 @@ class WorkerSettings(BaseSettings):
         alias="TELEGRAM_LINK_TOKEN_TTL_SECONDS",
     )
 
-    # Anomaly detection thresholds & alert deduplication cooldown
+    # Anomaly detection thresholds, online Z-score / Isolation Forest & alert deduplication
     anomaly_price_spike_pct: float = Field(
         default=5.0,
         gt=0.5,
@@ -102,6 +102,42 @@ class WorkerSettings(BaseSettings):
         gt=1.0,
         le=50.0,
         alias="WORKER_ANOMALY_VOLUME_SPIKE_RATIO",
+    )
+    anomaly_window_size: int = Field(
+        default=60,
+        ge=12,
+        le=250,
+        alias="WORKER_ANOMALY_WINDOW_SIZE",
+    )
+    anomaly_min_samples: int = Field(
+        default=10,
+        ge=5,
+        le=100,
+        alias="WORKER_ANOMALY_MIN_SAMPLES",
+    )
+    anomaly_zscore_threshold: float = Field(
+        default=3.0,
+        ge=1.5,
+        le=10.0,
+        alias="WORKER_ANOMALY_ZSCORE_THRESHOLD",
+    )
+    anomaly_iforest_trees: int = Field(
+        default=24,
+        ge=4,
+        le=64,
+        alias="WORKER_ANOMALY_IFOREST_TREES",
+    )
+    anomaly_iforest_threshold: float = Field(
+        default=0.65,
+        ge=0.5,
+        le=0.95,
+        alias="WORKER_ANOMALY_IFOREST_THRESHOLD",
+    )
+    anomaly_max_tracked_tickers: int = Field(
+        default=512,
+        ge=16,
+        le=2048,
+        alias="WORKER_ANOMALY_MAX_TRACKED_TICKERS",
     )
     alert_dedup_ttl_seconds: int = Field(
         default=3600,
