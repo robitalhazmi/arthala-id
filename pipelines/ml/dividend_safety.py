@@ -582,6 +582,54 @@ def compute_dividend_dataset_watermark(df: pd.DataFrame) -> str:
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
 
+def _resolve_panel_as_of_timestamp(df: pd.DataFrame) -> pd.Timestamp | None:
+    """Return the latest observed dividend/filing date across the feature panel."""
+    candidates: list[pd.Timestamp] = []
+    for col in ("latest_cum_date", "as_of_date", "filing_date"):
+        if col in df.columns:
+            parsed = pd.to_datetime(df[col], errors="coerce")
+            mx = parsed.max()
+            if pd.notna(mx):
+                candidates.append(pd.Timestamp(mx))
+    return max(candidates) if candidates else None
+
+
+def _resolve_fy_completeness_mask(df: pd.DataFrame) -> pd.Series:
+    """Identify completed IDX fiscal-year dividend cycles vs. interim-only in-progress FYs.
+
+    In IDX, final RUPS/AGMS dividends for fiscal year ``Y`` are declared in March-June of
+    ``Y + 1`` (and OJK POJK 15/2020 mandates annual RUPS within 6 months, by June 30 of
+    ``Y + 1``). Partial interim-only rows prior to that window must not be compared against
+    prior full-year DPS or scored as artificial ``>25%`` cuts.
+    """
+    if df.empty:
+        return pd.Series(dtype=bool, index=df.index)
+
+    if "is_fy_dividend_complete" in df.columns and df["is_fy_dividend_complete"].notna().any():
+        return df["is_fy_dividend_complete"].fillna(False).astype(bool)
+
+    if "latest_cum_date" not in df.columns or not df["latest_cum_date"].notna().any():
+        return pd.Series(True, index=df.index, dtype=bool)
+
+    cum_dates = pd.to_datetime(df["latest_cum_date"], errors="coerce")
+    panel_as_of_ts = _resolve_panel_as_of_timestamp(df)
+    years_series = pd.to_numeric(df["fiscal_year"], errors="coerce")
+
+    flags: list[bool] = []
+    for fy_raw, cum_ts in zip(years_series.tolist(), cum_dates.tolist(), strict=True):
+        if pd.isna(fy_raw):
+            flags.append(False)
+            continue
+        fy = int(fy_raw)
+        rups_start = pd.Timestamp(year=fy + 1, month=3, day=1)
+        ojk_deadline = pd.Timestamp(year=fy + 1, month=7, day=1)
+        has_final_rups = pd.notna(cum_ts) and pd.Timestamp(cum_ts) >= rups_start
+        window_closed = panel_as_of_ts is not None and panel_as_of_ts >= ojk_deadline
+        flags.append(bool(has_final_rups or window_closed))
+
+    return pd.Series(flags, index=df.index, dtype=bool)
+
+
 def build_dividend_cut_labels(
     features_df: pd.DataFrame,
     *,
@@ -591,9 +639,12 @@ def build_dividend_cut_labels(
     """Attach causal ``label_dividend_cut`` (``>25%`` next-FY DPS drop or suspension).
 
     Zero lookahead leakage:
-    - Only fiscal years strictly below ``max_observed_fiscal_year`` are marked
+    - Incomplete in-progress fiscal years (interim-only payouts prior to the ``Y + 1``
+      RUPS final dividend cycle) are excluded from the lookup table and stay unlabeled
+      (``incomplete_in_progress_fy``) so full-year payouts are never falsely flagged as cuts.
+    - Only completed fiscal years strictly below ``max_observed_fiscal_year`` are marked
       ``is_label_mature = True`` and eligible for supervised training/evaluation.
-    - The latest observed fiscal year stays unlabeled (``is_label_mature = False``)
+    - The latest completed fiscal year stays unlabeled (``is_label_mature = False``)
       and is used strictly for live forward risk scoring.
     """
     if features_df.empty:
@@ -606,22 +657,32 @@ def build_dividend_cut_labels(
     df = df.dropna(subset=["fiscal_year"]).copy()
     df["fiscal_year"] = df["fiscal_year"].astype(int)
 
-    panel_max_fy = (
-        int(max_observed_fiscal_year)
-        if max_observed_fiscal_year is not None
-        else int(df["fiscal_year"].max())
-    )
+    complete_mask = _resolve_fy_completeness_mask(df)
+    has_date_context = "latest_cum_date" in df.columns and df["latest_cum_date"].notna().any()
+    panel_as_of_ts = _resolve_panel_as_of_timestamp(df) if has_date_context else None
+
+    complete_df = df[complete_mask]
+    if max_observed_fiscal_year is not None:
+        panel_max_fy = int(max_observed_fiscal_year)
+    elif not complete_df.empty:
+        panel_max_fy = int(complete_df["fiscal_year"].max())
+    else:
+        panel_max_fy = int(df["fiscal_year"].max())
 
     tickers_col = [str(v) for v in df["ticker"].tolist()]
     years_col = [int(v) for v in df["fiscal_year"].tolist()]
     dps_col = [float(v) for v in df["annual_dps"].tolist()]
+    complete_col = [bool(v) for v in complete_mask.tolist()]
 
     dps_lookup: dict[tuple[str, int], float] = {
-        (tkr, fy): dps for tkr, fy, dps in zip(tickers_col, years_col, dps_col, strict=True)
+        (tkr, fy): dps
+        for tkr, fy, dps, is_comp in zip(tickers_col, years_col, dps_col, complete_col, strict=True)
+        if is_comp
     }
     peers_per_fy: dict[int, int] = {}
-    for fy_key, cnt_val in df.groupby("fiscal_year")["ticker"].nunique().items():
-        peers_per_fy[int(str(fy_key))] = int(cnt_val)
+    if not complete_df.empty:
+        for fy_key, cnt_val in complete_df.groupby("fiscal_year")["ticker"].nunique().items():
+            peers_per_fy[int(str(fy_key))] = int(cnt_val)
     max_peer_count = max(peers_per_fy.values(), default=0)
     completed_cycle_min_peers = max(2, math.ceil(0.5 * max_peer_count))
 
@@ -631,7 +692,17 @@ def build_dividend_cut_labels(
     mature_flags: list[bool] = []
     reasons: list[str] = []
 
-    for tkr, fy, curr_dps in zip(tickers_col, years_col, dps_col, strict=True):
+    for tkr, fy, curr_dps, is_comp in zip(
+        tickers_col, years_col, dps_col, complete_col, strict=True
+    ):
+        if not is_comp:
+            next_dps_vals.append(None)
+            next_chg_vals.append(None)
+            labels.append(None)
+            mature_flags.append(False)
+            reasons.append("incomplete_in_progress_fy")
+            continue
+
         if fy >= panel_max_fy or curr_dps <= 0.0:
             next_dps_vals.append(None)
             next_chg_vals.append(None)
@@ -641,7 +712,12 @@ def build_dividend_cut_labels(
             continue
 
         has_next_payout = (tkr, fy + 1) in dps_lookup
-        next_fy_is_complete_cycle = peers_per_fy.get(fy + 1, 0) >= completed_cycle_min_peers
+        next_fy_ojk_closed = panel_as_of_ts is None or panel_as_of_ts >= pd.Timestamp(
+            year=fy + 2, month=7, day=1
+        )
+        next_fy_is_complete_cycle = (
+            peers_per_fy.get(fy + 1, 0) >= completed_cycle_min_peers and next_fy_ojk_closed
+        )
         if not has_next_payout and not next_fy_is_complete_cycle:
             next_dps_vals.append(None)
             next_chg_vals.append(None)
@@ -982,6 +1058,37 @@ def _fit_dividend_lgbm(
     return clf, scale_pos
 
 
+def _find_balanced_chronological_holdout_year(mature: pd.DataFrame) -> int | None:
+    """Return latest split year where BOTH train (<yr) and holdout (>=yr) have both classes."""
+    if mature.empty:
+        return None
+    distinct_years = sorted(int(y) for y in mature["fiscal_year"].unique())
+    if len(distinct_years) < 2:
+        return None
+    for candidate_yr in reversed(distinct_years[1:]):
+        train_y = mature.loc[mature["fiscal_year"] < candidate_yr, "label_dividend_cut"]
+        test_y = mature.loc[mature["fiscal_year"] >= candidate_yr, "label_dividend_cut"]
+        if (
+            train_y.nunique() >= 2
+            and test_y.nunique() >= 2
+            and int((train_y == 1).sum()) >= 2
+            and int((train_y == 0).sum()) >= 2
+        ):
+            return candidate_yr
+    return None
+
+
+def _has_valid_chronological_dividend_split(mature: pd.DataFrame) -> bool:
+    """Check whether real mature dividend labels support calibrated out-of-time validation."""
+    if (
+        len(mature) < MIN_MATURE_ROWS_REAL_ONLY
+        or mature["label_dividend_cut"].nunique() < 2
+        or mature["fiscal_year"].nunique() < 2
+    ):
+        return False
+    return _find_balanced_chronological_holdout_year(mature) is not None
+
+
 def train_and_evaluate_dividend_model(
     labeled_df: pd.DataFrame,
     *,
@@ -1007,17 +1114,17 @@ def train_and_evaluate_dividend_model(
     mature["label_dividend_cut"] = mature["label_dividend_cut"].astype(int)
 
     resolved_mode = dataset_mode
-    if (
-        len(mature) < MIN_MATURE_ROWS_REAL_ONLY
-        or mature["label_dividend_cut"].nunique() < 2
-        or mature["fiscal_year"].nunique() < 2
-    ):
+    if not _has_valid_chronological_dividend_split(mature):
         logger.warning(
             "dividend_ml.supplemented_with_offline_prior",
             real_mature_rows=len(mature),
-            real_unique_classes=int(mature["label_dividend_cut"].nunique())
+            real_positives=int((mature["label_dividend_cut"] == 1).sum())
             if not mature.empty
             else 0,
+            real_negatives=int((mature["label_dividend_cut"] == 0).sum())
+            if not mature.empty
+            else 0,
+            real_unique_years=int(mature["fiscal_year"].nunique()) if not mature.empty else 0,
         )
         prior_df = build_offline_dividend_training_dataset(cut_threshold=cut_threshold)
         prior_mature = prior_df[
@@ -1040,14 +1147,9 @@ def train_and_evaluate_dividend_model(
     if len(distinct_years) < 2:
         raise ValueError("Need at least 2 distinct mature fiscal years for chronological holdout")
 
-    # Chronological holdout: latest mature fiscal year with both classes (fallback to last year)
-    holdout_year = distinct_years[-1]
-    for candidate_yr in reversed(distinct_years[1:]):
-        sub_y = mature.loc[mature["fiscal_year"] == candidate_yr, "label_dividend_cut"]
-        train_y = mature.loc[mature["fiscal_year"] < candidate_yr, "label_dividend_cut"]
-        if sub_y.nunique() >= 2 and train_y.nunique() >= 2:
-            holdout_year = candidate_yr
-            break
+    # Chronological holdout: latest mature split year where BOTH train & holdout have both classes
+    balanced_yr = _find_balanced_chronological_holdout_year(mature)
+    holdout_year = balanced_yr if balanced_yr is not None else distinct_years[-1]
 
     train_holdout_df = mature[mature["fiscal_year"] < holdout_year].copy()
     test_holdout_df = mature[mature["fiscal_year"] >= holdout_year].copy()
@@ -1442,18 +1544,26 @@ def load_production_dividend_model(
 
 
 def select_latest_dividend_features_per_ticker(features_df: pd.DataFrame) -> pd.DataFrame:
-    """Keep strictly the latest fiscal-year ``feat_dividend_safety`` row per ticker."""
+    """Keep strictly the latest completed fiscal-year ``feat_dividend_safety`` row per ticker.
+
+    Incomplete in-progress fiscal years (interim-only payouts prior to the March-June
+    RUPS final dividend season) are deprioritized whenever a ticker has at least one
+    completed full-year dividend cycle so live scoring never treats interim payouts as
+    artificial ``>25%`` dividend cuts.
+    """
     if features_df.empty:
         return features_df.copy()
     df = features_df.copy()
     df["ticker"] = df["ticker"].astype(str).map(normalize_idx_ticker)
     df["fiscal_year"] = pd.to_numeric(df["fiscal_year"], errors="coerce").fillna(0).astype(int)
-    sort_cols = ["ticker", "fiscal_year"]
+    df["_is_fy_complete"] = _resolve_fy_completeness_mask(df).astype(int)
+    sort_cols = ["ticker", "_is_fy_complete", "fiscal_year"]
     if "filing_date" in df.columns:
         sort_cols.append("filing_date")
     return (
         df.sort_values(sort_cols, ascending=True)
         .drop_duplicates(subset=["ticker"], keep="last")
+        .drop(columns=["_is_fy_complete"])
         .sort_values("ticker")
         .reset_index(drop=True)
     )

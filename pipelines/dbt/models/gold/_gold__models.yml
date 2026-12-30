@@ -205,6 +205,12 @@ models:
       - name: filing_date
         tests:
           - not_null
+      - name: is_fy_dividend_complete
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [true, false]
       - name: annual_dps
         tests:
           - not_null

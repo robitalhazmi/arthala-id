@@ -359,6 +359,7 @@ def test_dbt_silver_and_gold_pipeline_and_forensic_formulas(
             "ci",
             "--select",
             "fct_corporate_actions",
+            "feat_dividend_safety",
             "--vars",
             vars_json,
         ]
@@ -369,6 +370,10 @@ def test_dbt_silver_and_gold_pipeline_and_forensic_formulas(
         div_df = con.execute(
             "SELECT ticker, fiscal_year, dividend_per_share, cum_date, ex_date, payout_ratio_pct "
             "FROM fct_corporate_actions ORDER BY ticker, ex_date"
+        ).df()
+        div_safety_df = con.execute(
+            "SELECT ticker, fiscal_year, is_fy_dividend_complete "
+            "FROM feat_dividend_safety ORDER BY ticker, fiscal_year"
         ).df()
 
     assert len(div_df) == 4  # Legacy Sunday duplicate deduplicated cleanly!
@@ -381,3 +386,13 @@ def test_dbt_silver_and_gold_pipeline_and_forensic_formulas(
     assert int(div_map[("BBCA", "2026-06-17")]["fiscal_year"]) == 2026
     assert int(div_map[("TLKM", "2026-06-18")]["fiscal_year"]) == 2025
     assert int(div_map[("BMRI", "2026-01-06")]["fiscal_year"]) == 2025
+
+    safety_map = {
+        (str(r["ticker"]), int(r["fiscal_year"])): bool(r["is_fy_dividend_complete"])
+        for r in div_safety_df.to_dict(orient="records")
+    }
+    assert safety_map[("BBCA", 2025)] is True
+    assert safety_map[("TLKM", 2025)] is True
+    assert safety_map[("BMRI", 2025)] is True
+    # Interim-only FY 2026 prior to 2027 RUPS final dividend season must stay incomplete
+    assert safety_map[("BBCA", 2026)] is False

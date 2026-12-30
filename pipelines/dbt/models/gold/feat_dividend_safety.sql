@@ -164,6 +164,15 @@ pit_joined as (
     inner join fy_financials f
         on f.ticker = dh.ticker
        and f.fin_fiscal_year <= dh.fiscal_year
+),
+
+pit_latest as (
+    select
+        *,
+        greatest(filing_date, latest_cum_date) as as_of_date,
+        max(greatest(filing_date, latest_cum_date)) over () as panel_as_of_date
+    from pit_joined
+    where fin_rn = 1
 )
 
 select
@@ -177,8 +186,24 @@ select
     matched_financial_quarter,
     prior_fiscal_year,
     filing_date,
-    greatest(filing_date, latest_cum_date) as as_of_date,
+    as_of_date,
     latest_cum_date,
+    -- IDX fiscal-year dividend completeness flag:
+    -- Final RUPS/AGMS dividends for fiscal year Y are declared in March-June of Y+1
+    -- (and OJK POJK 15/2020 mandates annual RUPS within 6 months, i.e. by June 30 of Y+1).
+    -- Interim-only payouts during year Y (or Jan-Feb Y+1) stay false until the final cycle closes.
+    case
+        when (
+            latest_cum_date is not null
+            and latest_cum_date >= make_date(fiscal_year + 1, 3, 1)
+        )
+        or (
+            panel_as_of_date is not null
+            and panel_as_of_date >= make_date(fiscal_year + 1, 7, 1)
+        )
+        then true
+        else false
+    end as is_fy_dividend_complete,
     payout_events_count,
     annual_dps,
     prev_annual_dps,
@@ -264,6 +289,5 @@ select
     altman_z_sector_pct,
     roe_sector_pct,
     current_timestamp as updated_at
-from pit_joined
-where fin_rn = 1
+from pit_latest
 order by ticker, fiscal_year
