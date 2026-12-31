@@ -539,8 +539,8 @@ export function WatchlistWorkspace() {
         accessToken={isJwtSession && session?.accessToken ? session.accessToken : null}
       />
 
-      {/* Free vs Pro (Mayar.id QRIS) Upgrade CTA */}
-      <ProUpgradeCard userEmail={effectiveSession?.email ?? null} />
+      {/* Free vs Pro On-Site Upgrade CTA */}
+      <ProUpgradeCard />
     </div>
   );
 }

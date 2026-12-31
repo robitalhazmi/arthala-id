@@ -18,6 +18,7 @@ export function Navbar() {
   const navLinks = [
     { href: "/", label: t.nav.screener, match: (p: string) => p === "/" || p.startsWith("/ticker/") },
     { href: "/watchlist", label: t.nav.watchlist, match: (p: string) => p.startsWith("/watchlist") },
+    { href: "/pricing", label: t.nav.pricing, match: (p: string) => p.startsWith("/pricing") },
     { href: "/status", label: t.nav.status, match: (p: string) => p.startsWith("/status") },
   ];
 
