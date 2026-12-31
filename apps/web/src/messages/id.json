@@ -9,6 +9,7 @@
   "nav": {
     "screener": "Screener",
     "watchlist": "Watchlist & Dividen",
+    "pricing": "Harga",
     "status": "Status Sistem",
     "telegramBot": "@ArthalaIDBot",
     "github": "GitHub",
@@ -486,19 +487,19 @@
       "Ringkasan harian EOD melalui Telegram"
     ],
     "proTierTitle": "Arthala ID Pro",
-    "proTierPrice": "Rp39.000 / bulan via QRIS",
-    "proTierBadge": "Notifikasi Real-Time",
+    "proTierPrice": "Rp39.000 / 30 hari (IDR)",
+    "proTierBadge": "Notifikasi Real-Time & API Pro",
     "proTierFeatures": [
       "Watchlist pribadi tanpa batas emiten",
       "Probabilitas risiko ML akurat + 3 faktor SHAP utama (EN/ID)",
       "Peringatan Kafka instan real-time via @ArthalaIDBot",
-      "Riwayat laporan kuartalan 5 tahun & pengingat jadwal dividen"
+      "Tier Developer API Pro (5 key berscope, 120 req/menit, 10.000 req/hari)"
     ],
-    "qrisNote": "Pembayaran QRIS instan via GoPay, OVO, DANA, ShopeePay, BCA & Mandiri mobile.",
+    "qrisNote": "Checkout Rupiah (IDR) langsung di situs ini via QRIS (GoPay, OVO, DANA, ShopeePay, mobile banking) & Virtual Account — tanpa pengalihan ke situs lain.",
     "connectTelegramCta": "Hubungkan @ArthalaIDBot",
-    "upgradeProCta": "Upgrade Pro via Mayar QRIS",
-    "upgradeProPending": "Pembayaran QRIS (Segera Aktif)",
-    "upgradeProPendingNote": "Verifikasi merchant Mayar.id sedang berlangsung. Checkout QRIS langsung otomatis aktif segera setelah NEXT_PUBLIC_MAYAR_PRO_URL dikonfigurasi."
+    "upgradeProCta": "Pesan Arthala ID Pro — Rp39.000",
+    "upgradeProPending": "Lihat Paket & Checkout di Situs",
+    "upgradeProPendingNote": "Seluruh transaksi diproses dalam Rupiah Indonesia (IDR) langsung di arthala.robitalhazmi.com/pricing dengan garansi pengembalian dana 7 hari."
   },
   "statusPage": {
     "eyebrow": "Observabilitas Kualitas Data & MLOps Publik",
@@ -626,13 +627,261 @@
       "finished": "Selesai"
     }
   },
+  "pricingPage": {
+    "eyebrow": "Paket Perangkat Lunak Analitik Digital • Rupiah Indonesia (IDR)",
+    "title": "Produk, Harga & Pemesanan Langsung di Situs",
+    "subtitle": "Langganan perangkat lunak digital transparan untuk analitik fundamental Bursa Efek Indonesia (BEI), penjelasan risiko forensik ML, notifikasi Telegram real-time, serta akses Developer API berscope. Seluruh transaksi menggunakan Rupiah Indonesia (IDR).",
+    "currencyBadge": "Mata Uang Transaksi Resmi: Rupiah Indonesia (IDR / Rp)",
+    "onSiteBadge": "100% Checkout di Situs Ini — Tanpa Pengalihan ke Website Lain",
+    "freePlan": {
+      "badge": "Gratis Selamanya",
+      "name": "Arthala ID Gratis",
+      "price": "Rp0",
+      "period": "/ 30 hari (IDR)",
+      "description": "Screener saham BEI publik, lencana tingkat risiko keuangan ML, kalender dividen, serta akses Sandbox Developer API gratis.",
+      "cta": "Mulai Gunakan Paket Gratis",
+      "features": [
+        "Akses penuh Screener Saham BEI publik & grafik analisis mendalam emiten",
+        "Skor Altman Z, Beneish M & lencana Risiko ML (Aman / Waspada / Risiko Tinggi)",
+        "Hingga 5 emiten di watchlist pribadi dengan ringkasan harian EOD di Telegram",
+        "Kalender Dividen BEI mendatang lengkap dengan lencana Keamanan Dividen v1.5",
+        "Analisis Konsentrasi Risiko Portofolio (HHI) & Rekomendasi Diversifikasi v2",
+        "Sandbox Developer API Gratis (1 key baca-saja, 30 req/menit, 500 req/hari)"
+      ]
+    },
+    "proPlan": {
+      "badge": "Paling Populer",
+      "name": "Lisensi Perangkat Lunak Arthala ID Pro",
+      "price": "Rp39.000",
+      "period": "/ 30 hari (IDR)",
+      "description": "Paket analitik data & otomasi penuh untuk investor ritel Indonesia aktif, peneliti, dan pengembang kuantitatif.",
+      "cta": "Pilih Paket Pro & Pesan di Bawah",
+      "features": [
+        "Watchlist pribadi BEI tanpa batas emiten (tanpa batas 5 emiten)",
+        "Probabilitas risiko LightGBM akurat + 3 faktor utama SHAP dwibahasa (EN/ID)",
+        "Peringatan Kafka real-time instan via @ArthalaIDBot (anomali harga/volume, keterbukaan BEI, risiko pangkas dividen)",
+        "Tier Developer API Pro: hingga 5 API key berscope, 120 req/menit, 10.000 req/hari",
+        "Membuka scope API PRO: inferensi ML langsung (predict:write) & otomasi watchlist (watchlist:write)",
+        "Masa aktif prabayar 30 hari (tanpa debit otomatis mendadak) + garansi refund 7 hari"
+      ]
+    },
+    "order": {
+      "eyebrow": "Pemesanan & Pembayaran Rupiah Langsung di Situs",
+      "title": "Pesan Langganan Arthala ID Pro",
+      "subtitle": "Selesaikan pemesanan lisensi perangkat lunak Anda langsung di halaman ini dalam Rupiah Indonesia (IDR). Konfirmasi pembayaran tetap berada di arthala.robitalhazmi.com.",
+      "durationLabel": "Durasi Lisensi",
+      "durations": {
+        "m1": {
+          "label": "30 Hari (1 Bulan)",
+          "price": "Rp39.000",
+          "unitNote": "IDR 39.000 · Satu periode prabayar"
+        },
+        "m3": {
+          "label": "90 Hari (3 Bulan)",
+          "price": "Rp117.000",
+          "unitNote": "IDR 117.000 · 3 × Rp39.000"
+        },
+        "m12": {
+          "label": "365 Hari (12 Bulan)",
+          "price": "Rp468.000",
+          "unitNote": "IDR 468.000 · 12 × Rp39.000"
+        }
+      },
+      "paymentMethodLabel": "Metode Pembayaran di Situs Pilihan (IDR)",
+      "paymentMethods": {
+        "qris": "QRIS (GoPay, OVO, DANA, ShopeePay, BCA/Mandiri/BRI Mobile)",
+        "gopay": "GoPay Instan",
+        "va": "Transfer Bank Virtual Account (BCA / Mandiri / BNI / BRI)"
+      },
+      "fullNameLabel": "Nama Lengkap Pembeli",
+      "fullNamePlaceholder": "Masukkan nama lengkap Anda",
+      "emailLabel": "Email Akun (untuk aktivasi lisensi & faktur IDR)",
+      "emailPlaceholder": "anda@contoh.com",
+      "consentPrefix": "Saya telah membaca dan menyetujui",
+      "consentTerms": "Syarat & Ketentuan",
+      "consentAnd": ",",
+      "consentRefund": "Kebijakan Pengembalian Dana",
+      "consentAndPrivacy": ", dan",
+      "consentPrivacy": "Kebijakan Privasi",
+      "submitCta": "Konfirmasi Pesanan — {amount}",
+      "summaryTitle": "Ringkasan Pesanan (IDR)",
+      "summaryProductLabel": "Produk Digital",
+      "summaryProductValue": "Lisensi Perangkat Lunak Arthala ID Pro",
+      "summaryDurationLabel": "Masa Akses",
+      "summaryDeliveryLabel": "Pengiriman Digital",
+      "summaryDeliveryValue": "Aktivasi akun instan di arthala.robitalhazmi.com & @ArthalaIDBot",
+      "summaryTotalLabel": "Total Pembayaran (IDR)",
+      "summaryNote": "Semata langganan perangkat lunak analitik informasi — bukan nasihat investasi atau pengelolaan dana.",
+      "confirmationTitle": "Pesanan di Situs Dibuat — Referensi #{orderId}",
+      "confirmationSubtitle": "Pesanan Anda tetap berada langsung di arthala.robitalhazmi.com tanpa pengalihan ke situs luar.",
+      "confirmationGatewayNote": "Aktivasi gateway pembayaran otomatis Midtrans (QRIS / GoPay / Virtual Account) di situs sedang dalam tahap finalisasi verifikasi merchant. Untuk mengaktifkan lisensi Pro segera atau meminta faktur Rupiah resmi, kirim referensi #{orderId} ke email kontak bisnis kami di bawah.",
+      "confirmationEmailCta": "Email Dukungan dengan Pesanan #{orderId}",
+      "confirmationEditCta": "Ubah Pesanan",
+      "validationError": "Mohon masukkan nama lengkap, alamat email valid, serta setujui Syarat & Ketentuan dan Kebijakan Pengembalian Dana."
+    },
+    "contactCard": {
+      "title": "Kontak Bisnis & Dukungan Pelanggan",
+      "subtitle": "Dukungan langsung untuk pertanyaan pembayaran, aktivasi lisensi Pro, pengajuan pengembalian dana, dan integrasi API.",
+      "operatorLabel": "Pengelola Bisnis",
+      "operatorValue": "Arthala ID — dikelola oleh Robit Al Hazmi",
+      "emailLabel": "Email Bisnis",
+      "telegramLabel": "Dukungan Telegram",
+      "locationLabel": "Lokasi Bisnis",
+      "hoursLabel": "Jam Layanan",
+      "hoursValue": "Senin – Jumat, 09.00 – 17.00 WIB (UTC+7)"
+    }
+  },
+  "legalPages": {
+    "lastUpdated": "Terakhir diperbarui: 31 Desember 2026",
+    "backToPricing": "Kembali ke Harga & Pemesanan",
+    "contactTitle": "Kontak Bisnis & Pertanyaan",
+    "contactBody": "Jika Anda memiliki pertanyaan terkait ketentuan ini, tagihan dalam Rupiah (IDR), pengajuan pengembalian dana, atau privasi data, silakan hubungi kontak bisnis kami secara langsung:",
+    "legalNoticePrefix": "Pemberitahuan Hukum: Arthala ID adalah platform perangkat lunak digital independen yang dikelola oleh Robit Al Hazmi, berdomisili di",
+    "terms": {
+      "eyebrow": "Perjanjian Hukum • Platform Perangkat Lunak Digital",
+      "title": "Syarat & Ketentuan",
+      "intro": "Syarat & Ketentuan ini mengatur akses dan penggunaan platform web Arthala ID (arthala.robitalhazmi.com), REST API (arthala-api.robitalhazmi.com), serta bot notifikasi Telegram (@ArthalaIDBot), disusun untuk layanan produk digital yang tunduk pada hukum Indonesia.",
+      "sections": [
+        {
+          "heading": "1. Ketentuan Penggunaan",
+          "body": "Arthala ID disediakan kepada Anda, pengguna, dengan syarat penerimaan Anda terhadap seluruh syarat, ketentuan, dan pemberitahuan yang tercantum atau dirujuk di halaman ini beserta pedoman tambahan pada bagian tertentu di Situs."
+        },
+        {
+          "heading": "2. Gambaran Umum & Penafian Perangkat Lunak Informasi",
+          "body": "Dengan mengakses atau memesan layanan di Arthala ID, Anda menyetujui Syarat dan Ketentuan ini. Arthala ID menyediakan perangkat lunak analitik data publik Bursa Efek Indonesia (BEI), penjelasan risiko machine learning, serta otomasi notifikasi semata untuk keperluan informasi dan riset. Arthala ID BUKAN penasihat investasi berizin, perantara pedagang efek, ataupun manajer investasi, dan tidak memberikan saran atau sinyal jual-beli efek."
+        },
+        {
+          "heading": "3. Perubahan Situs dan Syarat & Ketentuan",
+          "body": "Arthala ID berhak mengubah, memperbarui, atau menghentikan fitur, konten, harga langganan (dalam Rupiah Indonesia), maupun Syarat & Ketentuan ini sewaktu-waktu. Penyesuaian harga tidak berlaku surut terhadap masa aktif lisensi Pro 30 hari yang telah dibayar. Apabila terjadi kekeliruan harga yang nyata pada pesanan, Arthala ID berhak membatalkan dan mengembalikan dana penuh."
+        },
+        {
+          "heading": "4. Pemberian Lisensi",
+          "body": "Setelah pendaftaran akun dan (untuk paket Pro) konfirmasi pembayaran dalam Rupiah Indonesia (IDR), Arthala ID memberikan Anda lisensi non-eksklusif, tidak dapat dipindahtangankan, dan dapat dicabut untuk mengakses Platform Perangkat Lunak dan API Arthala ID bagi kebutuhan analitik pribadi atau internal selama masa aktif paket Anda. Anda dilarang menjual kembali akses platform mentah, mengakali batas laju API, atau mengakses infrastruktur secara tidak sah."
+        },
+        {
+          "heading": "5. Hak Kekayaan Intelektual",
+          "body": "Merek Arthala ID, layanan platform terkelola, domain, serta himpunan data terkelola dimiliki dan dioperasikan oleh Robit Al Hazmi. Kode sumber yang dipublikasikan pada repositori GitHub resmi (github.com/robitalhazmi/arthala-id) tunduk pada Lisensi MIT; layanan operasional, merek, dan langganan Pro tetap diatur oleh Ketentuan ini."
+        },
+        {
+          "heading": "6. Biaya, Mata Uang Rupiah (IDR) & Penagihan",
+          "body": "Paket Gratis Arthala ID bernilai Rp0 per 30 hari. Lisensi perangkat lunak digital Arthala ID Pro bernilai Rp39.000 per 30 hari (tersedia pilihan prabayar 90 hari Rp117.000 dan 365 hari Rp468.000). Seluruh transaksi ditetapkan dan dibayarkan secara eksklusif dalam Rupiah Indonesia (IDR). Bukti bayar dan faktur digital dikirimkan ke alamat email yang terdaftar saat pemesanan. Paket Pro bersifat prabayar tanpa pemotongan debit otomatis tersembunyi."
+        },
+        {
+          "heading": "7. Kelayakan Pengguna",
+          "body": "Ketentuan ini berlaku bagi investor perorangan, peneliti, mahasiswa, pengembang perangkat lunak, dan analis independen yang menggunakan Arthala ID untuk kebutuhan evaluasi pribadi atau internal. Redistribusi komersial berskala perusahaan atau SLA API khusus memerlukan perjanjian tertulis terpisah melalui email bisnis kami."
+        },
+        {
+          "heading": "8. Layanan Dukungan",
+          "body": "Seluruh pengguna dapat memantau status kesehatan sistem secara transparan di /status dan menghubungi dukungan melalui email (robitalhazmi@gmail.com) serta Telegram (@ArthalaIDBot) pada jam operasional (Senin–Jumat, 09.00–17.00 WIB). Pelanggan Pro memperoleh prioritas respons untuk dukungan pembayaran dan API."
+        },
+        {
+          "heading": "9. Kebijakan Pengembalian Dana & Pembatalan",
+          "body": "Karena Arthala ID Pro merupakan langganan perangkat lunak digital yang diaktifkan secara elektronik, pengembalian dana diatur dalam Kebijakan Pengembalian Dana terpisah (/refund-policy), termasuk garansi pengembalian dana penuh 7 hari untuk kegagalan aktivasi, pembayaran ganda, atau gangguan layanan melebihi 48 jam berturut-turut."
+        },
+        {
+          "heading": "10. Ketentuan Pengakhiran",
+          "body": "Arthala ID dapat menangguhkan atau mengakhiri akun maupun API key Anda secara segera apabila: (a) Anda membahayakan stabilitas platform atau mengakali batas laju API; (b) Anda melanggar ketentuan ini secara material; atau (c) akun digunakan untuk aktivitas melanggar hukum. Anda dapat berhenti menggunakan layanan atau meminta penghapusan akun kapan saja."
+        },
+        {
+          "heading": "11. Kerahasiaan",
+          "body": "Kredensial akun, Developer API key berscope, serta daftar watchlist pribadi diperlakukan sebagai informasi rahasia. Anda bertanggung jawab menjaga keamanan kata sandi dan API key Anda serta segera mencabut key yang terekspos melalui /watchlist."
+        },
+        {
+          "heading": "12. Jaminan dan Batasan Tanggung Jawab",
+          "body": "Arthala ID berupaya secara wajar menjaga keakuratan dan ketersediaan pipeline data BEI, model ML, serta notifikasi. Namun, data pasar publik disajikan 'sebagaimana adanya' tanpa jaminan hasil investasi atau ketersediaan tanpa henti. Anda sepenuhnya bertanggung jawab atas keputusan investasi pribadi Anda."
+        },
+        {
+          "heading": "13. Kewajiban dan Jaminan Pengguna",
+          "body": "Anda menjamin bahwa informasi yang dikirimkan saat pendaftaran dan pemesanan adalah akurat, bahwa penggunaan API tidak mengirimkan muatan berbahaya, virus, maupun lalu lintas otomatis yang menyalahi aturan, serta mematuhi seluruh hukum yang berlaku di Indonesia."
+        },
+        {
+          "heading": "14. Keamanan",
+          "body": "Arthala ID melindungi data pengguna dengan enkripsi HTTPS/TLS, hashing kata sandi scrypt, API key ter-hash SHA-256, serta pemrosesan pembayaran di situs bersertifikat PCI-DSS (Midtrans). Arthala ID tidak pernah menyimpan PIN bank, kode OTP, maupun nomor kartu mentah di server kami."
+        },
+        {
+          "heading": "15. Kebijakan Privasi",
+          "body": "Informasi pribadi yang dikumpulkan untuk mengoperasikan akun dan menyelesaikan pesanan Anda dikelola secara ketat sesuai Kebijakan Privasi (/privacy) serta tidak pernah dijual atau dibagikan kepada pihak pemasar ketiga."
+        },
+        {
+          "heading": "16. Hukum yang Berlaku",
+          "body": "Syarat dan Ketentuan ini diatur dan ditafsirkan berdasarkan hukum yang berlaku di Negara Republik Indonesia."
+        }
+      ]
+    },
+    "refund": {
+      "eyebrow": "Perlindungan Pembeli • Langganan Digital",
+      "title": "Kebijakan Pengembalian Dana & Pembatalan",
+      "intro": "Arthala ID menyediakan perlindungan pembeli yang jelas dan adil untuk seluruh transaksi pembelian lisensi perangkat lunak digital dalam Rupiah Indonesia (IDR) di arthala.robitalhazmi.com.",
+      "sections": [
+        {
+          "heading": "1. Garansi Pengembalian Dana Penuh 7 Hari (Kondisi Memenuhi Syarat)",
+          "body": "Anda berhak memperoleh pengembalian dana 100% dalam Rupiah Indonesia (IDR) dalam waktu 7 hari kalender sejak tanggal transaksi apabila terjadi salah satu kondisi berikut: (a) pembayaran ganda atau terpotong dua kali secara tidak sengaja untuk periode yang sama; (b) lisensi Arthala ID Pro gagal aktif dalam 24 jam setelah pembayaran terkonfirmasi; atau (c) terjadi gangguan layanan inti Arthala ID melebihi 48 jam berturut-turut selama masa aktif berbayar."
+        },
+        {
+          "heading": "2. Kondisi Tidak Dapat Dikembalikan",
+          "body": "Karena akses perangkat lunak digital, kuota API, dan layanan notifikasi real-time langsung dikirimkan secara elektronik saat aktivasi, pengembalian dana parsial (pro-rata) umumnya tidak diberikan setelah 7 hari pemakaian aktif paket Pro, atau bagi akun yang ditangguhkan akibat penyalahgunaan API maupun pelanggaran Syarat & Ketentuan."
+        },
+        {
+          "heading": "3. Cara Mengajukan Pengembalian Dana",
+          "body": "Kirim email ke robitalhazmi@gmail.com dengan subjek 'Refund Request - [Order ID]'. Sertakan alamat email akun terdaftar, nomor Order ID / referensi transaksi, waktu pembayaran, dan alasan pengajuan. Tim dukungan kami akan menanggapi dalam 1–2 hari kerja (Senin–Jumat, 09.00–17.00 WIB)."
+        },
+        {
+          "heading": "4. Waktu & Metode Proses Pengembalian Dana",
+          "body": "Pengembalian dana yang disetujui diproses dalam 3–7 hari kerja dalam Rupiah Indonesia (IDR) melalui metode pembayaran asal (mekanisme refund QRIS / e-wallet / Midtrans) atau transfer bank lokal ke rekening bank Indonesia atas nama pembeli. Biaya transaksi pihak ketiga yang berlaku diinformasikan secara transparan."
+        },
+        {
+          "heading": "5. Pembatalan & Penurunan ke Paket Gratis",
+          "body": "Arthala ID Pro menggunakan periode prabayar 30 hari, 90 hari, atau 365 hari tanpa debit berulang otomatis yang tersembunyi. Anda dapat memilih untuk tidak memperpanjang kapan saja tanpa denda pembatalan; saat masa aktif berakhir, akun otomatis kembali ke paket Gratis Rp0 tanpa menghapus data akun Anda."
+        }
+      ]
+    },
+    "privacy": {
+      "eyebrow": "Perlindungan Data & Transparansi",
+      "title": "Kebijakan Privasi",
+      "intro": "Privasi Anda sangat penting bagi Arthala ID. Kami hanya mengumpulkan informasi pribadi minimum yang diperlukan untuk mengoperasikan akun analitik Anda, mengirim notifikasi Telegram, serta memproses pesanan langganan Rupiah (IDR) secara aman.",
+      "sections": [
+        {
+          "heading": "1. Informasi yang Kami Kumpulkan",
+          "body": "Saat Anda mendaftar, menautkan Telegram, atau memesan di Arthala ID, kami hanya mengumpulkan: (a) nama dan alamat email Anda; (b) hash kata sandi scrypt yang aman (tidak pernah teks polos); (c) daftar emiten watchlist BEI dan preferensi notifikasi pilihan Anda; (d) Telegram chat ID ketika Anda menautkan @ArthalaIDBot secara sukarela; (e) hash SHA-256 serta jumlah permintaan harian untuk Developer API key yang Anda buat; dan (f) referensi pesanan pembayaran serta status transaksi dari gateway pembayaran."
+        },
+        {
+          "heading": "2. Bagaimana Kami Menggunakan Informasi Anda",
+          "body": "Informasi Anda digunakan semata untuk autentikasi akun, personalisasi watchlist dan analisis risiko portofolio, pengiriman notifikasi Telegram yang Anda minta, penegakan batas laju API, pengiriman bukti bayar/faktur pesanan, serta penyelesaian pertanyaan dukungan atau pengembalian dana."
+        },
+        {
+          "heading": "3. Keamanan Data Pembayaran",
+          "body": "Seluruh pembayaran Rupiah (IDR) di situs diproses melalui infrastruktur pembayaran Indonesia bersertifikat PCI-DSS (Midtrans). Arthala ID tidak pernah melihat, mengumpulkan, atau menyimpan kata sandi perbankan, kode CVV kartu, PIN e-wallet, ataupun kode OTP Anda."
+        },
+        {
+          "heading": "4. Tanpa Penjualan Data & Pembagian Pihak Ketiga",
+          "body": "Kami tidak akan pernah menjual, menyewakan, menyalahgunakan, atau memperdagangkan data pribadi Anda kepada pengiklan maupun broker data. Data hanya diproses melalui penyedia infrastruktur inti (hosting basis data, API bot Telegram, dan penyelesaian gateway pembayaran) semata untuk menjalankan layanan."
+        },
+        {
+          "heading": "5. Hak Anda, Penyimpanan & Penghapusan Data",
+          "body": "Anda dapat meminta akses, koreksi, atau penghapusan permanen atas akun Arthala ID beserta data pribadi terkait kapan saja dengan mengirim email ke robitalhazmi@gmail.com dari email akun terdaftar Anda. Permintaan penghapusan diselesaikan dalam 7 hari kerja, kecuali catatan transaksi keuangan minimum yang wajib disimpan sesuai ketentuan perpajakan dan akuntansi Indonesia."
+        },
+        {
+          "heading": "6. Hukum yang Berlaku",
+          "body": "Kebijakan Privasi ini tunduk pada hukum Negara Republik Indonesia, termasuk ketentuan perlindungan data pribadi yang berlaku (UU PDP)."
+        }
+      ]
+    }
+  },
   "footer": {
-    "description": "Perangkat lunak open-source analitik fundamental saham BEI, MLOps deteksi risiko keuangan, dan pengingat Telegram real-time berbasis layanan cloud gratis.",
+    "description": "Perangkat lunak open-source analitik fundamental saham BEI, MLOps deteksi risiko keuangan, dan pengingat Telegram real-time — dengan harga transparan dalam Rupiah Indonesia (IDR).",
     "disclaimer": "Catatan Kepatuhan: Arthala ID menyediakan perangkat lunak analitik data publik dan pengingat otomatis semata untuk informasi — bukan nasihat investasi, bukan sinyal jual-beli efek, dan bukan layanan pengelolaan dana.",
     "navigationTitle": "Platform",
-    "resourcesTitle": "Tautan",
+    "legalTitle": "Legal & Kebijakan",
+    "resourcesTitle": "Tautan & Kontak Bisnis",
+    "pricingLink": "Produk & Harga (IDR)",
+    "termsLink": "Syarat & Ketentuan",
+    "refundLink": "Kebijakan Refund",
+    "privacyLink": "Kebijakan Privasi",
+    "emailLabel": "Email Bisnis",
+    "locationLabel": "Lokasi",
+    "supportHours": "Layanan: Sen–Jum, 09.00–17.00 WIB",
     "apiDocs": "Dokumentasi OpenAPI",
-    "copyright": "Arthala ID — oleh Robit Al Hazmi. Lisensi Open-Source MIT.",
+    "copyright": "Arthala ID — oleh Robit Al Hazmi (East Java, Indonesia). Lisensi Open-Source MIT.",
     "builtWith": "Dihosting di Free Cloud Edge • 0 MiB RAM VPS"
   }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { ArthalaApiClient, ArthalaApiError } from "@/lib/api/client";
+import { getPublicConfig } from "@/lib/config";
 import {
   formatIdr,
   formatIdrCompact,
@@ -259,6 +260,30 @@ describe("ArthalaApiClient", () => {
       expect(resExplicit.status).toBe("ok");
     } finally {
       globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe("Midtrans website compliance: pricing, legal policies & business contact", () => {
+  it("resolves business contact defaults cleanly from public config", () => {
+    const cfg = getPublicConfig();
+    expect(cfg.businessEmail).toBe("robitalhazmi@gmail.com");
+    expect(cfg.businessLocation).toBe("East Java, Indonesia");
+    expect(cfg.telegramBotUrl).toBe("https://t.me/ArthalaIDBot");
+  });
+
+  it("provides complete bilingual EN and ID pricing (IDR), terms, refund, and privacy copy", () => {
+    for (const dict of [MESSAGES.en, MESSAGES.id]) {
+      expect(dict.pricingPage.proPlan.price).toBe("Rp39.000");
+      expect(dict.pricingPage.order.durations.m1.price).toBe("Rp39.000");
+      expect(dict.pricingPage.order.durations.m3.price).toBe("Rp117.000");
+      expect(dict.pricingPage.order.durations.m12.price).toBe("Rp468.000");
+      expect(dict.legalPages.terms.sections.length).toBe(16);
+      expect(dict.legalPages.refund.sections.length).toBe(5);
+      expect(dict.legalPages.privacy.sections.length).toBe(6);
+      expect(dict.footer.termsLink).toBeTruthy();
+      expect(dict.footer.refundLink).toBeTruthy();
+      expect(dict.footer.privacyLink).toBeTruthy();
     }
   });
 });

@@ -1,19 +1,13 @@
 "use client";
 
-import { CheckCircle2, ExternalLink, QrCode, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, CheckCircle2, QrCode, Sparkles } from "lucide-react";
 
-import { getPublicConfig } from "@/lib/config";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
-import { buildMayarCheckoutUrl } from "@/lib/watchlist/session";
 
-interface ProUpgradeCardProps {
-  userEmail?: string | null;
-}
-
-export function ProUpgradeCard({ userEmail }: ProUpgradeCardProps) {
+export function ProUpgradeCard() {
   const { t } = useLocale();
-  const config = getPublicConfig();
-  const checkoutUrl = buildMayarCheckoutUrl(config.mayarProUrl, userEmail);
+  const pricingHref = "/pricing#order";
 
   return (
     <section
@@ -61,35 +55,34 @@ export function ProUpgradeCard({ userEmail }: ProUpgradeCardProps) {
           ))}
         </ul>
 
-        <p className="mt-4 flex items-center gap-1.5 text-xs text-slate-400">
-          <QrCode className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+        <p className="mt-4 flex items-start gap-1.5 text-xs text-slate-400">
+          <QrCode className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
           <span>{t.watchlistPage.qrisNote}</span>
         </p>
 
-        {checkoutUrl ? (
-          <a
-            href={checkoutUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="mayar-pro-checkout-link"
-            className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-emerald-400"
+        <div className="mt-5 space-y-2.5">
+          <Link
+            href={pricingHref}
+            data-testid="onsite-pro-checkout-link"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-emerald-400"
           >
             <span>{t.watchlistPage.upgradeProCta}</span>
-            <ExternalLink className="h-4 w-4" aria-hidden="true" />
-          </a>
-        ) : (
-          <div className="mt-5 space-y-2">
-            <div
-              data-testid="mayar-pro-pending-badge"
-              className="inline-flex w-full items-center justify-center rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-sm font-semibold text-emerald-200"
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+          <p className="text-[11px] leading-relaxed text-slate-400">
+            {t.watchlistPage.upgradeProPendingNote}{" "}
+            <Link href="/terms" className="text-emerald-300 underline hover:text-emerald-200">
+              {t.footer.termsLink}
+            </Link>{" "}
+            ·{" "}
+            <Link
+              href="/refund-policy"
+              className="text-emerald-300 underline hover:text-emerald-200"
             >
-              {t.watchlistPage.upgradeProPending}
-            </div>
-            <p className="text-[11px] leading-relaxed text-slate-400">
-              {t.watchlistPage.upgradeProPendingNote}
-            </p>
-          </div>
-        )}
+              {t.footer.refundLink}
+            </Link>
+          </p>
+        </div>
       </article>
     </section>
   );

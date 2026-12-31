@@ -5,6 +5,8 @@
 
 const DEFAULT_API_URL = "http://localhost:8000";
 const DEFAULT_TELEGRAM_BOT_USERNAME = "ArthalaIDBot";
+const DEFAULT_BUSINESS_EMAIL = "robitalhazmi@gmail.com";
+const DEFAULT_BUSINESS_LOCATION = "East Java, Indonesia";
 
 function stripTrailingSlashes(url: string): string {
   return url.replace(/\/+$/, "");
@@ -20,6 +22,8 @@ export interface WebPublicConfig {
   mayarProUrl: string | null;
   telegramBotUsername: string;
   telegramBotUrl: string;
+  businessEmail: string;
+  businessLocation: string;
   githubRepoUrl: string;
 }
 
@@ -33,12 +37,18 @@ export function getPublicConfig(): WebPublicConfig {
   const telegramBotUsername = normalizeBotUsername(
     process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME,
   );
+  const businessEmail =
+    (process.env.NEXT_PUBLIC_BUSINESS_EMAIL ?? "").trim() || DEFAULT_BUSINESS_EMAIL;
+  const businessLocation =
+    (process.env.NEXT_PUBLIC_BUSINESS_LOCATION ?? "").trim() || DEFAULT_BUSINESS_LOCATION;
 
   return {
     apiBaseUrl,
     mayarProUrl,
     telegramBotUsername,
     telegramBotUrl: `https://t.me/${telegramBotUsername}`,
+    businessEmail,
+    businessLocation,
     githubRepoUrl: "https://github.com/robitalhazmi/arthala-id",
   };
 }
